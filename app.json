@@ -8,7 +8,9 @@
     "scheme": "hisab",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.manishkandel.hisab",
+      "appleTeamId": "6C74QA7J7V"
     },
     "android": {
       "adaptiveIcon": {
@@ -38,7 +40,8 @@
       ],
       "expo-sqlite",
       "expo-localization",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "./plugins/without-push-entitlement"
     ],
     "experiments": {
       "typedRoutes": true,
