@@ -11,7 +11,7 @@ CI=1 npx expo prebuild -p ios --no-install
 (cd ios && pod install)
 
 DEVICE=$(xcrun devicectl list devices --hide-headers 2>/dev/null \
-  | grep -E 'available|connected' | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}' | head -1)
+  | grep -v unavailable | grep -E 'available|connected' | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}' | head -1)
 if [[ -z "$DEVICE" ]]; then
   echo "No iPhone found. Plug it in, unlock it, and try again." >&2
   exit 1
