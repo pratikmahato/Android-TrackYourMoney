@@ -24,6 +24,22 @@ type ValidationAccount = {
   credit_limit?: number | null;
 };
 
+/**
+ * Balances as they would be without one existing transaction, so editing it is
+ * checked against the money that was there before it, not after it.
+ */
+export function withoutTransaction<A extends { id: number; balance: number }>(
+  accounts: A[],
+  txn: { amount: number; type: TxnType; account_id: number; to_account_id: number | null }
+): A[] {
+  return accounts.map((a) => {
+    let balance = a.balance;
+    if (a.id === txn.account_id) balance += txn.type === 'income' ? -txn.amount : txn.amount;
+    if (txn.type === 'transfer' && a.id === txn.to_account_id) balance -= txn.amount;
+    return balance === a.balance ? a : { ...a, balance };
+  });
+}
+
 /** Largest single amount accepted (Rs 100 crore), to catch typos like extra zeros. */
 export const MAX_AMOUNT = 100_00_00_000 * 100;
 

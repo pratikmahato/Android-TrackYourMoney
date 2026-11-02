@@ -1,7 +1,7 @@
 import { router, type Href } from 'expo-router';
-import type { SQLiteDatabase } from 'expo-sqlite';
+import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Alert as Dialog, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { TransactionRow } from '@/components/transaction-row';
@@ -23,15 +23,22 @@ import {
   withAlpha,
 } from '@/components/ui';
 import { Radius, Size, Space, Type } from '@/constants/theme';
+import { LAST_BACKUP_SETTING } from '@/db/backup';
 import {
   budgetLines,
   countPendingSms,
+  getSettings,
+  listDueRecurring,
   listLoans,
   listAccounts,
   listCategories,
   listTransactions,
+  recordRecurring,
+  setRecurringNext,
   totalsForRange,
+  type RecurringRule,
 } from '@/db/repo';
+import { useSingleFlight } from '@/hooks/use-single-flight';
 import { useFocusData } from '@/hooks/use-focus-data';
 import { useResetOnBlur } from '@/hooks/use-reset-on-blur';
 import { useTheme } from '@/hooks/use-theme';
@@ -40,7 +47,12 @@ import { cardOwed, daysUntil, nextDueDate } from '@/lib/cards';
 import { bsMonthOf, bsMonthRange, daysLeftInBsMonth, toISODate } from '@/lib/dates';
 import { haptic } from '@/lib/haptics';
 import { ACCOUNT_KIND_COLOR, ACCOUNT_KIND_ICON, type IconId } from '@/lib/icons';
+import { daysSinceBackup } from '@/lib/backup';
 import { summarizeLoans } from '@/lib/loans';
+import { nextOccurrence } from '@/lib/recurring';
+import { recurringLabel, syncRecurringReminders } from '@/lib/reminders';
+import { txnErrorMessage } from '@/lib/txn-error-message';
+import { validateTransaction } from '@/lib/validation';
 
 const ALL_TIME = { start: '0000-01-01', end: '9999-12-31' };
 const EXAMPLES = ['khana 250', 'hijo bhada 15 hajar', 'तलब ५० हजार', 'pathao 180'];
@@ -48,12 +60,14 @@ const EXAMPLES = ['khana 250', 'hijo bhada 15 hajar', 'तलब ५० हज�
 const WARN_AT = 0.85;
 /** A card bill is flagged on Home this many days before it is due. */
 const CARD_ALERT_DAYS = 3;
+/** Home suggests a backup once this many days have passed since the last one. */
+const BACKUP_ALERT_DAYS = 30;
 
 async function loadHome(db: SQLiteDatabase) {
   const today = toISODate(new Date());
   const month = bsMonthOf(today);
   const range = bsMonthRange(month);
-  const [accounts, categories, totals, budgets, recent, pendingSms, loans] = await Promise.all([
+  const [accounts, categories, totals, budgets, recent, pendingSms, loans, due, settings] = await Promise.all([
     listAccounts(db),
     listCategories(db, { includeRemoved: true }),
     totalsForRange(db, range),
@@ -61,6 +75,8 @@ async function loadHome(db: SQLiteDatabase) {
     listTransactions(db, ALL_TIME, 5),
     countPendingSms(db),
     listLoans(db),
+    listDueRecurring(db, today),
+    getSettings(db),
   ]);
   const planned = budgets.filter((b) => b.limit !== null);
   const budget = planned.length
@@ -72,13 +88,29 @@ async function loadHome(db: SQLiteDatabase) {
     : null;
   const loanSummary = summarizeLoans(loans, today);
   const hasLoans = loans.some((l) => !l.settled);
-  return { today, month, accounts, categories, totals, budget, recent, pendingSms, loanSummary, hasLoans };
+  const backupAge = daysSinceBackup(settings[LAST_BACKUP_SETTING], today);
+  return {
+    today,
+    month,
+    accounts,
+    categories,
+    totals,
+    budget,
+    recent,
+    pendingSms,
+    loanSummary,
+    hasLoans,
+    due,
+    backupAge,
+  };
 }
 
 export default function HomeScreen() {
+  const db = useSQLiteContext();
   const theme = useTheme();
-  const { t, money, num, shortDate, hideAmounts, setPref } = usePrefs();
-  const [data] = useFocusData(loadHome);
+  const { t, money, num, shortDate, hideAmounts, setPref, categoryName } = usePrefs();
+  const [data, reload] = useFocusData(loadHome);
+  const [runRecurring, recordingRecurring] = useSingleFlight();
   const [entry, setEntry] = useState('');
   const [entryFocused, setEntryFocused] = useState(false);
 
@@ -92,6 +124,30 @@ export default function HomeScreen() {
   }
 
   if (!data) return <Screen title={t('home.greeting')}>{null}</Screen>;
+
+  async function recordDue(rule: RecurringRule) {
+    // Same balance rules as a manual entry; the rule waits on Home until it can be recorded.
+    const invalid = validateTransaction(
+      { amount: rule.amount, type: rule.type, accountId: rule.account_id, toAccountId: rule.to_account_id },
+      await listAccounts(db)
+    );
+    if (invalid) {
+      haptic.warn();
+      Dialog.alert(t('recurring.title'), txnErrorMessage(invalid, t, money));
+      return;
+    }
+    await recordRecurring(db, rule, nextOccurrence(rule.next_date, rule.day, rule.calendar));
+    await syncRecurringReminders(db, t, categoryName);
+    haptic.success();
+    reload();
+  }
+
+  async function skipDue(rule: RecurringRule) {
+    haptic.select();
+    await setRecurringNext(db, rule.id, nextOccurrence(rule.next_date, rule.day, rule.calendar));
+    await syncRecurringReminders(db, t, categoryName);
+    reload();
+  }
 
   // Savings accounts are tracked in Settings but kept out of the spendable total, and card
   // debt is shown on its own card rather than subtracted from it.
@@ -256,6 +312,73 @@ export default function HomeScreen() {
         />
       )}
 
+      {!isNew && (data.backupAge === null || data.backupAge >= BACKUP_ALERT_DAYS) && (
+        <Alert
+          icon="upload"
+          color={theme.info}
+          text={
+            data.backupAge === null
+              ? t('backup.reminderNever')
+              : num(t('backup.reminder').replace('{days}', String(data.backupAge)))
+          }
+          onPress={() => router.navigate('/settings')}
+        />
+      )}
+
+      {data.due.length > 0 && (
+        <>
+          <SectionHeader
+            title={t('recurring.due')}
+            action={{ label: t('recurring.manage'), onPress: () => router.push('/recurring') }}
+          />
+          <Card>
+            {data.due.map((rule) => {
+              const category = rule.category_id === null ? undefined : categoryMap.get(rule.category_id);
+              const sign = rule.type === 'expense' ? '−' : rule.type === 'income' ? '+' : '';
+              return (
+                <View key={rule.id} style={styles.dueItem}>
+                  <View style={styles.rowCenter}>
+                    <IconTile
+                      icon={rule.type === 'transfer' ? 'transfer' : (category?.icon ?? 'repeat')}
+                      color={rule.type === 'transfer' ? theme.info : theme.gold}
+                    />
+                    <View style={styles.flex}>
+                      <ThemedText type="bodyMedium" numberOfLines={1}>
+                        {recurringLabel(rule, categoryMap, t, categoryName)}
+                      </ThemedText>
+                      <ThemedText type="label" themeColor="textSecondary">
+                        {t('recurring.dueOn').replace('{date}', shortDate(rule.next_date))}
+                      </ThemedText>
+                    </View>
+                    <Amount
+                      color={rule.type === 'expense' ? theme.expense : rule.type === 'income' ? theme.income : theme.text}>
+                      {`${sign}${money(rule.amount)}`}
+                    </Amount>
+                  </View>
+                  <View style={styles.dueActions}>
+                    <View style={styles.flex}>
+                      <Button
+                        label={t('recurring.skip')}
+                        variant="secondary"
+                        onPress={() => runRecurring(() => skipDue(rule))}
+                      />
+                    </View>
+                    <View style={styles.flex}>
+                      <Button
+                        label={t('recurring.record')}
+                        icon="checkmark"
+                        loading={recordingRecurring}
+                        onPress={() => runRecurring(() => recordDue(rule))}
+                      />
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+          </Card>
+        </>
+      )}
+
       <Card>
         <View style={styles.rowCenter}>
           <ThemedText type="h4" style={styles.flex}>
@@ -288,7 +411,14 @@ export default function HomeScreen() {
           <EmptyState icon="tray" title={t('home.emptyTitle')} subtitle={t('home.emptySubtitle')} />
         ) : (
           data.recent.map((txn) => (
-            <TransactionRow key={txn.id} txn={txn} categories={categoryMap} accounts={accountMap} showDate />
+            <TransactionRow
+              key={txn.id}
+              txn={txn}
+              categories={categoryMap}
+              accounts={accountMap}
+              showDate
+              onPress={() => router.push({ pathname: '/add', params: { edit: String(txn.id) } })}
+            />
           ))
         )}
       </Card>
@@ -484,5 +614,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   list: { gap: Space.xs },
+  dueItem: { gap: Space.md },
+  dueActions: { flexDirection: 'row', gap: Space.md },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: Space.md, minHeight: Size.touch },
 });

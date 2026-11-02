@@ -1,4 +1,4 @@
-import { MAX_AMOUNT, validateTransaction } from '@/lib/validation';
+import { MAX_AMOUNT, validateTransaction, withoutTransaction } from '@/lib/validation';
 
 const accounts = [
   { id: 1, name: 'Cash', balance: 0 },
@@ -73,5 +73,29 @@ describe('validateTransaction for credit cards', () => {
     const pay = { type: 'transfer' as const, accountId: 1, toAccountId: 9 };
     expect(validateTransaction({ ...pay, amount: 2_000_000 }, [bank, card])).toBeNull();
     expect(validateTransaction({ ...pay, amount: 3_000_000 }, [bank, card])).toMatchObject({ code: 'insufficient' });
+  });
+});
+
+describe('withoutTransaction', () => {
+  const list = [
+    { id: 1, name: 'Cash', balance: 10_000 },
+    { id: 2, name: 'Bank', balance: 90_000 },
+  ];
+
+  it('gives back what an expense took, so it can be edited within the old balance', () => {
+    const before = withoutTransaction(list, { amount: 50_000, type: 'expense', account_id: 1, to_account_id: null });
+    expect(before.map((a) => a.balance)).toEqual([60_000, 90_000]);
+    expect(validateTransaction({ amount: 40_000, type: 'expense', accountId: 1, toAccountId: null }, before)).toBeNull();
+  });
+
+  it('removes income and undoes both sides of a transfer', () => {
+    expect(
+      withoutTransaction(list, { amount: 5_000, type: 'income', account_id: 1, to_account_id: null }).map((a) => a.balance)
+    ).toEqual([5_000, 90_000]);
+    expect(
+      withoutTransaction(list, { amount: 30_000, type: 'transfer', account_id: 2, to_account_id: 1 }).map(
+        (a) => a.balance
+      )
+    ).toEqual([-20_000, 120_000]);
   });
 });

@@ -196,6 +196,28 @@ export async function addTransaction(db: SQLiteDatabase, txn: NewTransaction): P
   return result.lastInsertRowId;
 }
 
+export async function getTransaction(db: SQLiteDatabase, id: number): Promise<Transaction | null> {
+  return db.getFirstAsync<Transaction>(
+    'SELECT id, amount, type, category_id, account_id, to_account_id, date, note FROM transactions WHERE id = ?',
+    id
+  );
+}
+
+export async function updateTransaction(db: SQLiteDatabase, id: number, txn: NewTransaction) {
+  await db.runAsync(
+    `UPDATE transactions SET amount = ?, type = ?, category_id = ?, account_id = ?, to_account_id = ?, date = ?, note = ?
+     WHERE id = ?`,
+    txn.amount,
+    txn.type,
+    txn.type === 'transfer' ? null : txn.category_id,
+    txn.account_id,
+    txn.type === 'transfer' ? txn.to_account_id : null,
+    txn.date,
+    txn.note,
+    id
+  );
+}
+
 export async function deleteTransaction(db: SQLiteDatabase, id: number) {
   await db.runAsync('DELETE FROM transactions WHERE id = ?', id);
 }
@@ -428,22 +450,39 @@ export async function addLoan(db: SQLiteDatabase, loan: Omit<Loan, 'id' | 'settl
   return result.lastInsertRowId;
 }
 
+/** Repayments across several loans (e.g. all of one person's loans), newest first. */
+export async function listPaymentsForLoans(db: SQLiteDatabase, loanIds: number[]): Promise<LoanPayment[]> {
+  if (loanIds.length === 0) return [];
+  return db.getAllAsync<LoanPayment>(
+    `SELECT id, loan_id, amount, account_id, date FROM loan_payments
+       WHERE loan_id IN (${loanIds.map(() => '?').join(', ')}) ORDER BY date DESC, id DESC`,
+    ...loanIds
+  );
+}
+
 /** Records a repayment and marks the loan settled once it is fully repaid. */
 export async function addLoanPayment(db: SQLiteDatabase, payment: Omit<LoanPayment, 'id'>) {
+  await addLoanPayments(db, [payment]);
+}
+
+/** Records repayments on several loans together (one repayment split oldest-first). */
+export async function addLoanPayments(db: SQLiteDatabase, payments: Omit<LoanPayment, 'id'>[]) {
   await db.withTransactionAsync(async () => {
-    await db.runAsync(
-      'INSERT INTO loan_payments (loan_id, amount, account_id, date) VALUES (?, ?, ?, ?)',
-      payment.loan_id,
-      payment.amount,
-      payment.account_id,
-      payment.date
-    );
-    await db.runAsync(
-      `UPDATE loans SET settled = 1 WHERE id = ?
-         AND amount <= (SELECT COALESCE(SUM(amount), 0) FROM loan_payments WHERE loan_id = ?)`,
-      payment.loan_id,
-      payment.loan_id
-    );
+    for (const payment of payments) {
+      await db.runAsync(
+        'INSERT INTO loan_payments (loan_id, amount, account_id, date) VALUES (?, ?, ?, ?)',
+        payment.loan_id,
+        payment.amount,
+        payment.account_id,
+        payment.date
+      );
+      await db.runAsync(
+        `UPDATE loans SET settled = 1 WHERE id = ?
+           AND amount <= (SELECT COALESCE(SUM(amount), 0) FROM loan_payments WHERE loan_id = ?)`,
+        payment.loan_id,
+        payment.loan_id
+      );
+    }
   });
 }
 
@@ -453,4 +492,113 @@ export async function setLoanSettled(db: SQLiteDatabase, id: number, settled: bo
 
 export async function deleteLoan(db: SQLiteDatabase, id: number) {
   await db.runAsync('DELETE FROM loans WHERE id = ?', id);
+}
+
+/**
+ * Updates a loan's details. A loan that was settled only because it was fully
+ * repaid reopens if its amount grows past what's repaid, and one that is now
+ * fully repaid is settled.
+ */
+export async function updateLoan(db: SQLiteDatabase, id: number, loan: Omit<Loan, 'id' | 'settled' | 'paid'>) {
+  await db.withTransactionAsync(async () => {
+    const before = await getLoan(db, id);
+    if (!before) return;
+    const settled =
+      before.paid >= loan.amount ? 1 : before.settled && before.paid >= before.amount ? 0 : before.settled;
+    await db.runAsync(
+      `UPDATE loans SET person = ?, direction = ?, amount = ?, account_id = ?, date = ?, due_date = ?, note = ?, settled = ?
+       WHERE id = ?`,
+      loan.person.trim(),
+      loan.direction,
+      loan.amount,
+      loan.account_id,
+      loan.date,
+      loan.due_date,
+      loan.note.trim(),
+      settled,
+      id
+    );
+  });
+}
+
+/** Removes one repayment; a loan it had fully paid off reopens. */
+export async function deleteLoanPayment(db: SQLiteDatabase, payment: Pick<LoanPayment, 'id' | 'loan_id'>) {
+  await db.withTransactionAsync(async () => {
+    const before = await getLoan(db, payment.loan_id);
+    await db.runAsync('DELETE FROM loan_payments WHERE id = ?', payment.id);
+    const after = await getLoan(db, payment.loan_id);
+    if (before && after && before.settled && before.paid >= before.amount && after.paid < after.amount) {
+      await db.runAsync('UPDATE loans SET settled = 0 WHERE id = ?', payment.loan_id);
+    }
+  });
+}
+
+export type RecurringRule = {
+  id: number;
+  amount: number;
+  type: Transaction['type'];
+  category_id: number | null;
+  account_id: number;
+  to_account_id: number | null;
+  note: string;
+  calendar: 'BS' | 'AD';
+  /** Day of the month in `calendar`. */
+  day: number;
+  /** When it next falls due (AD "YYYY-MM-DD"). */
+  next_date: string;
+};
+
+const RECURRING_COLUMNS = 'id, amount, type, category_id, account_id, to_account_id, note, calendar, day, next_date';
+
+export async function listRecurring(db: SQLiteDatabase): Promise<RecurringRule[]> {
+  return db.getAllAsync<RecurringRule>(`SELECT ${RECURRING_COLUMNS} FROM recurring ORDER BY next_date, id`);
+}
+
+/** Rules whose next date has arrived, oldest first. */
+export async function listDueRecurring(db: SQLiteDatabase, today: string): Promise<RecurringRule[]> {
+  return db.getAllAsync<RecurringRule>(
+    `SELECT ${RECURRING_COLUMNS} FROM recurring WHERE next_date <= ? ORDER BY next_date, id`,
+    today
+  );
+}
+
+export async function addRecurring(db: SQLiteDatabase, rule: Omit<RecurringRule, 'id'>) {
+  await db.runAsync(
+    `INSERT INTO recurring (amount, type, category_id, account_id, to_account_id, note, calendar, day, next_date)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    rule.amount,
+    rule.type,
+    rule.type === 'transfer' ? null : rule.category_id,
+    rule.account_id,
+    rule.type === 'transfer' ? rule.to_account_id : null,
+    rule.note.trim(),
+    rule.calendar,
+    rule.day,
+    rule.next_date
+  );
+}
+
+/** Moves a rule on to its next date (after recording or skipping the current one). */
+export async function setRecurringNext(db: SQLiteDatabase, id: number, nextDate: string) {
+  await db.runAsync('UPDATE recurring SET next_date = ? WHERE id = ?', nextDate, id);
+}
+
+/** Records the due occurrence as a transaction on its date and moves the rule on, together. */
+export async function recordRecurring(db: SQLiteDatabase, rule: RecurringRule, nextDate: string) {
+  await db.withTransactionAsync(async () => {
+    await addTransaction(db, {
+      amount: rule.amount,
+      type: rule.type,
+      category_id: rule.category_id,
+      account_id: rule.account_id,
+      to_account_id: rule.to_account_id,
+      date: rule.next_date,
+      note: rule.note,
+    });
+    await setRecurringNext(db, rule.id, nextDate);
+  });
+}
+
+export async function deleteRecurring(db: SQLiteDatabase, id: number) {
+  await db.runAsync('DELETE FROM recurring WHERE id = ?', id);
 }

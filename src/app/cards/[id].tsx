@@ -236,6 +236,7 @@ export default function CardScreen() {
             categories={data.categories}
             accounts={data.accounts}
             showDate
+            onPress={() => router.push({ pathname: '/add', params: { edit: String(txn.id) } })}
           />
         ))}
       </Card>

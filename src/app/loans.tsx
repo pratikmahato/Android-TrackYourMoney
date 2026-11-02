@@ -22,7 +22,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { usePrefs } from '@/i18n/prefs';
 import { toISODate } from '@/lib/dates';
 import { haptic } from '@/lib/haptics';
-import { isOverdue, loanRemaining, summarizeLoans } from '@/lib/loans';
+import { groupLoans, summarizeLoans, type LoanGroup } from '@/lib/loans';
 
 export default function LoansScreen() {
   const theme = useTheme();
@@ -32,7 +32,7 @@ export default function LoansScreen() {
   const today = toISODate(new Date());
 
   const summary = summarizeLoans(loans ?? [], today);
-  const shown = loans?.filter((l) => (view === 'active' ? !l.settled : l.settled)) ?? [];
+  const shown = groupLoans(loans ?? [], today).filter((g) => (view === 'active' ? !g.settled : g.settled));
 
   return (
     <Screen
@@ -84,55 +84,59 @@ export default function LoansScreen() {
         </Card>
       )}
 
-      {shown.map((loan) => (
-        <LoanCard key={loan.id} loan={loan} today={today} />
+      {shown.map((group) => (
+        <PersonCard key={group.key} group={group} />
       ))}
     </Screen>
   );
 }
 
-function LoanCard({ loan, today }: { loan: Loan; today: string }) {
+function PersonCard({ group }: { group: LoanGroup<Loan> }) {
   const theme = useTheme();
-  const { t, money, shortDate } = usePrefs();
-  const lent = loan.direction === 'lent';
+  const { t, money, num, shortDate } = usePrefs();
+  const lent = group.direction === 'lent';
   const color = lent ? theme.income : theme.expense;
-  const overdue = isOverdue(loan, today);
+  const count = group.loans.length;
 
   return (
     <Pressable
       accessibilityRole="button"
       onPress={() => {
         haptic.tap();
-        router.push({ pathname: '/loans/[id]', params: { id: String(loan.id) } });
+        router.push({ pathname: '/loans/person', params: { person: group.person, direction: group.direction } });
       }}
       style={({ pressed }) => pressed && { opacity: 0.7 }}>
       <Card>
         <View style={styles.row}>
           <View style={styles.flex}>
             <ThemedText type="h4" numberOfLines={1}>
-              {loan.person}
+              {group.person}
             </ThemedText>
             <ThemedText type="label" themeColor="textSecondary">
-              {lent ? t('loan.youLent') : t('loan.youBorrowed')} · {shortDate(loan.date)}
+              {lent ? t('loan.youLent') : t('loan.youBorrowed')} ·{' '}
+              {count === 1 ? shortDate(group.latestDate) : num(t('loan.manyLoans').replace('{count}', String(count)))}
             </ThemedText>
           </View>
           <View style={styles.right}>
-            <Amount color={loan.settled ? theme.textSecondary : color}>
-              {loan.settled ? money(loan.amount) : t('loan.left').replace('{amount}', money(loanRemaining(loan)))}
+            <Amount color={group.settled ? theme.textSecondary : color}>
+              {group.settled ? money(group.amount) : t('loan.left').replace('{amount}', money(group.remaining))}
             </Amount>
             <Icon id="chevronRight" size={14} color={theme.textSecondary} />
           </View>
         </View>
-        {!loan.settled && (
+        {!group.settled && (
           <>
-            <ProgressBar fraction={loan.paid / loan.amount} color={color} />
+            <ProgressBar fraction={group.paid / group.amount} color={color} />
             <View style={styles.row}>
               <ThemedText type="label" themeColor="textSecondary" style={styles.flex}>
-                {t('loan.paidOf').replace('{paid}', money(loan.paid)).replace('{total}', money(loan.amount))}
+                {t('loan.paidOf').replace('{paid}', money(group.paid)).replace('{total}', money(group.amount))}
               </ThemedText>
-              {loan.due_date && (
-                <ThemedText type="label" style={{ color: overdue ? theme.expense : theme.textSecondary }}>
-                  {(overdue ? t('loan.overdueSince') : t('loan.dueOn')).replace('{date}', shortDate(loan.due_date))}
+              {group.nextDue && (
+                <ThemedText type="label" style={{ color: group.overdue ? theme.expense : theme.textSecondary }}>
+                  {(group.overdue ? t('loan.overdueSince') : t('loan.dueOn')).replace(
+                    '{date}',
+                    shortDate(group.nextDue)
+                  )}
                 </ThemedText>
               )}
             </View>

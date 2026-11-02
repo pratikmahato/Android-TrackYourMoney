@@ -69,8 +69,10 @@ export default function RootLayout() {
             <Stack.Screen name="inbox" />
             <Stack.Screen name="sms" options={{ animation: 'none' }} />
             <Stack.Screen name="loans" />
+            <Stack.Screen name="loans/person" />
             <Stack.Screen name="loans/[id]" />
             <Stack.Screen name="cards/[id]" />
+            <Stack.Screen name="recurring" />
             {/* Entry forms are pushed like other pages, not shown as sheets: iOS grows a sheet when the
                 keyboard opens (which looks like a zoom), and a pushed page can be swiped back. The swipe
                 works from anywhere on the page, not just the edge. */}

@@ -163,7 +163,30 @@ const MIGRATIONS: ((db: SQLiteDatabase) => Promise<void>)[] = [
       CREATE INDEX IF NOT EXISTS loan_payments_account ON loan_payments (account_id);
     `);
   },
+  // v10: transactions that repeat monthly (rent, salary, subscriptions). Each rule waits
+  // on Home from its next date until it is recorded or skipped. `day` is the day of the
+  // month in the calendar it was set up in (BS months run to 32 days).
+  async (db) => {
+    await db.execAsync(`
+      CREATE TABLE recurring (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        amount INTEGER NOT NULL CHECK (amount > 0),
+        type TEXT NOT NULL CHECK (type IN ('expense', 'income', 'transfer')),
+        category_id INTEGER REFERENCES categories (id),
+        account_id INTEGER NOT NULL REFERENCES accounts (id),
+        to_account_id INTEGER REFERENCES accounts (id),
+        note TEXT NOT NULL DEFAULT '',
+        calendar TEXT NOT NULL CHECK (calendar IN ('BS', 'AD')),
+        day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 32),
+        next_date TEXT NOT NULL
+      );
+      CREATE INDEX recurring_next ON recurring (next_date);
+    `);
+  },
 ];
+
+/** The schema version this build writes; backups record it so newer ones can be refused. */
+export const SCHEMA_VERSION = MIGRATIONS.length;
 
 /** Display preferences survive "Erase all data"; everything else in settings is cleared. */
 const KEPT_SETTINGS = ['lang', 'calendar', 'numerals', 'theme', 'hideAmounts'];
@@ -175,6 +198,7 @@ const KEPT_SETTINGS = ['lang', 'calendar', 'numerals', 'theme', 'hideAmounts'];
 export async function eraseAllData(db: SQLiteDatabase) {
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
+      DELETE FROM recurring;
       DELETE FROM loan_payments;
       DELETE FROM loans;
       DELETE FROM sms_inbox;

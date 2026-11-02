@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { TransactionRow } from '@/components/transaction-row';
 import {
   Amount,
+  Button,
   Card,
   Chip,
   ChipRow,
@@ -37,6 +38,8 @@ import { ACCOUNT_KIND_ICON } from '@/lib/icons';
 import { filterTransactions } from '@/lib/txn-filter';
 
 const UNDO_MS = 5000;
+/** Rows drawn at first; a search across all months can match thousands. */
+const PAGE = 200;
 const ALL_TIME = { start: '0000-01-01', end: '9999-12-31' };
 
 function groupByDate(
@@ -64,6 +67,10 @@ export default function TransactionsScreen() {
   const [deleted, setDeleted] = useState<Transaction | null>(null);
   const [query, setQuery] = useState('');
   const [accountId, setAccountId] = useState<number | null>(null);
+  // "Show more" counts only for the current search, filter and month; changing any starts over.
+  const pageKey = `${query}|${accountId}|${month.year}-${month.month}`;
+  const [paging, setPaging] = useState({ key: pageKey, limit: PAGE });
+  const limit = paging.key === pageKey ? paging.limit : PAGE;
   // A keyword search looks across all months; browsing stays on one month.
   const searching = query.trim().length > 0;
 
@@ -140,7 +147,8 @@ export default function TransactionsScreen() {
   const income = counted.filter((x) => x.type === 'income').reduce((s, x) => s + x.amount, 0);
   const expense = counted.filter((x) => x.type === 'expense').reduce((s, x) => s + x.amount, 0);
   const net = income - expense;
-  const groups = groupByDate(shown, counts);
+  const groups = groupByDate(shown.slice(0, limit), counts);
+  const hasMore = shown.length > limit;
 
   return (
     <Screen
@@ -234,12 +242,17 @@ export default function TransactionsScreen() {
                   txn={txn}
                   categories={data.categories}
                   accounts={data.accounts}
+                  onPress={() => router.push({ pathname: '/add', params: { edit: String(txn.id) } })}
                   onLongPress={() => confirmDelete(txn)}
                 />
               ))}
             </Card>
           </View>
         ))}
+
+      {hasMore && (
+        <Button label={t('txn.showMore')} variant="secondary" onPress={() => setPaging({ key: pageKey, limit: limit + PAGE })} />
+      )}
 
       {groups.length > 0 && (
         <ThemedText type="label" themeColor="textSecondary" style={styles.hint}>

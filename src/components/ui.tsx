@@ -397,6 +397,43 @@ export function Input({ style, onFocus, onBlur, ...rest }: TextInputProps) {
   );
 }
 
+/** A labelled on/off choice drawn as a checkbox, with an optional hint below the label. */
+export function CheckRow({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  hint?: string;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityState={{ checked }}
+      onPress={() => {
+        haptic.select();
+        onChange(!checked);
+      }}
+      style={styles.checkRow}>
+      <View style={[styles.checkbox, { backgroundColor: checked ? theme.brand : theme.inputBackground }]}>
+        {checked && <Icon id="checkmark" size={12} color={theme.onBrand} weight="bold" />}
+      </View>
+      <View style={styles.flex}>
+        <ThemedText type="bodyMedium">{label}</ThemedText>
+        {hint && (
+          <ThemedText type="label" themeColor="textSecondary">
+            {hint}
+          </ThemedText>
+        )}
+      </View>
+    </Pressable>
+  );
+}
+
 export function ProgressBar({ fraction, color }: { fraction: number; color: string }) {
   const theme = useTheme();
   const width = useSharedValue(0);
@@ -522,6 +559,14 @@ export function UndoBar({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: Space.md, minHeight: Size.touch },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: Radius.control / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   center: { textAlign: 'center' },
   tabular: { fontVariant: ['tabular-nums'] },
   screen: { flex: 1, flexDirection: 'row', justifyContent: 'center' },

@@ -13,12 +13,14 @@ export function TransactionRow({
   categories,
   accounts,
   showDate,
+  onPress,
   onLongPress,
 }: {
   txn: Transaction;
   categories: Map<number, Category>;
   accounts: Map<number, Account>;
   showDate?: boolean;
+  onPress?: () => void;
   onLongPress?: () => void;
 }) {
   const { t, money, shortDate, categoryName } = usePrefs();
@@ -44,11 +46,13 @@ export function TransactionRow({
   return (
     <Pressable
       accessible
+      accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={`${t(`type.${txn.type}`)}, ${title}, ${amount}${subtitle ? `, ${subtitle}` : ''}`}
       accessibilityHint={onLongPress ? t('txn.hint') : undefined}
+      onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={350}
-      style={({ pressed }) => [styles.row, pressed && onLongPress && { opacity: 0.6 }]}>
+      style={({ pressed }) => [styles.row, pressed && (onPress || onLongPress) && { opacity: 0.6 }]}>
       <IconTile
         icon={isTransfer ? 'transfer' : (category?.icon ?? 'grid')}
         color={isTransfer ? theme.info : categoryColor(category?.grp ?? 'other', theme)}

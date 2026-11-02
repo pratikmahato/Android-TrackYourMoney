@@ -1,7 +1,16 @@
 import * as Notifications from 'expo-notifications';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { countPendingSms, getSettings, listAccounts } from '@/db/repo';
+import {
+  countPendingSms,
+  getSettings,
+  listAccounts,
+  listCategories,
+  listRecurring,
+  type Category,
+  type RecurringRule,
+} from '@/db/repo';
+import { fromISODate } from '@/lib/dates';
 import type { StringKey } from '@/i18n/strings';
 import { reminderDay } from '@/lib/cards';
 
@@ -85,6 +94,62 @@ async function scheduleCardReminders(db: SQLiteDatabase, t: (key: StringKey) => 
         hour: 9,
         minute: 0,
       },
+    });
+  }
+}
+
+const RECURRING_PREFIX = 'recurring-';
+
+/** What a recurring rule is called in lists and reminders: its note, else its category. */
+export function recurringLabel(
+  rule: Pick<RecurringRule, 'note' | 'category_id' | 'type'>,
+  categories: Map<number, Category>,
+  t: (key: StringKey) => string,
+  categoryName: (category: Category) => string
+): string {
+  if (rule.note) return rule.note;
+  const category = rule.category_id === null ? undefined : categories.get(rule.category_id);
+  return category ? categoryName(category) : t(`type.${rule.type}`);
+}
+
+/**
+ * One notification per recurring rule, at 9:00 on its next date, saying it's due.
+ * Call after rules change.
+ */
+export async function syncRecurringReminders(
+  db: SQLiteDatabase,
+  t: (key: StringKey) => string,
+  categoryName: (category: Category) => string
+) {
+  await scheduleRecurringReminders(db, t, categoryName).catch(() => {});
+}
+
+async function scheduleRecurringReminders(
+  db: SQLiteDatabase,
+  t: (key: StringKey) => string,
+  categoryName: (category: Category) => string
+) {
+  const categories = new Map((await listCategories(db, { includeRemoved: true })).map((c) => [c.id, c]));
+  const label = (rule: RecurringRule) => recurringLabel(rule, categories, t, categoryName);
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  for (const n of scheduled) {
+    if (n.identifier.startsWith(RECURRING_PREFIX)) {
+      await Notifications.cancelScheduledNotificationAsync(n.identifier).catch(() => {});
+    }
+  }
+  const now = Date.now();
+  for (const rule of await listRecurring(db)) {
+    const at = fromISODate(rule.next_date);
+    at.setHours(9, 0, 0, 0);
+    if (at.getTime() <= now) continue;
+    await Notifications.scheduleNotificationAsync({
+      identifier: `${RECURRING_PREFIX}${rule.id}`,
+      content: {
+        title: t('recurring.reminderTitle').replace('{name}', label(rule)),
+        body: t('recurring.reminderBody'),
+        data: { url: '/' },
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at },
     });
   }
 }

@@ -53,6 +53,9 @@ export const ICONS = {
   undo: { ios: 'arrow.uturn.backward', android: 'undo' },
   theme: { ios: 'circle.lefthalf.filled', android: 'contrast' },
   warning: { ios: 'exclamationmark.triangle.fill', android: 'warning' },
+  repeat: { ios: 'arrow.triangle.2.circlepath', android: 'autorenew' },
+  upload: { ios: 'square.and.arrow.up', android: 'upload' },
+  download: { ios: 'square.and.arrow.down', android: 'download' },
 } satisfies Record<string, IconSpec>;
 
 export type IconId = keyof typeof ICONS;

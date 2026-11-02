@@ -1,13 +1,24 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DateField } from '@/components/date-field';
 import { ThemedText } from '@/components/themed-text';
 import { Amount, Button, Chip, ChipRow, IconButton, Input, Notice, SectionHeader, Segmented } from '@/components/ui';
 import { ScreenPadding, Space, Type } from '@/constants/theme';
-import { addLoan, defaultAccount, listAccounts, listLoans, type Account, type LoanDirection } from '@/db/repo';
+import {
+  addLoan,
+  defaultAccount,
+  getLoan,
+  listAccounts,
+  listLoans,
+  updateLoan,
+  type Account,
+  type Loan,
+  type LoanDirection,
+} from '@/db/repo';
 import { useSingleFlight } from '@/hooks/use-single-flight';
 import { useKeyboardVisible } from '@/hooks/use-keyboard-visible';
 import { useTheme } from '@/hooks/use-theme';
@@ -16,14 +27,21 @@ import { addDays, toISODate } from '@/lib/dates';
 import { haptic } from '@/lib/haptics';
 import { ACCOUNT_KIND_ICON } from '@/lib/icons';
 import { recentPeople } from '@/lib/loans';
-import { parseAmountInput, sanitizeAmountInput } from '@/lib/money';
+import { formatAmount, parseAmountInput, sanitizeAmountInput } from '@/lib/money';
 import { txnErrorMessage } from '@/lib/txn-error-message';
-import { validateTransaction } from '@/lib/validation';
+import { validateTransaction, withoutTransaction } from '@/lib/validation';
 
-async function loadForm(db: SQLiteDatabase) {
-  const [accounts, loans] = await Promise.all([listAccounts(db), listLoans(db)]);
-  return { accounts, people: recentPeople(loans) };
+async function loadForm(db: SQLiteDatabase, editId: number | null) {
+  const [accounts, loans, editing] = await Promise.all([
+    listAccounts(db),
+    listLoans(db),
+    editId === null ? null : getLoan(db, editId),
+  ]);
+  return { accounts, people: recentPeople(loans), editing };
 }
+
+/** Lending takes money out like an expense; borrowing brings it in like income. */
+const asTxnType = (direction: LoanDirection) => (direction === 'lent' ? 'expense' : 'income');
 
 const DUE_OPTIONS = [
   { key: 'loan.dueNone', days: null },
@@ -36,34 +54,47 @@ export default function NewLoanSheet() {
   const db = useSQLiteContext();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { t, date, money, lang } = usePrefs();
+  const { t, date, shortDate, money, lang } = usePrefs();
   const keyboardVisible = useKeyboardVisible();
-  const [lists, setLists] = useState<{ accounts: Account[]; people: string[] } | null>(null);
-  const [direction, setDirection] = useState<LoanDirection>('lent');
-  const [person, setPerson] = useState('');
+  const [lists, setLists] = useState<{ accounts: Account[]; people: string[]; editing: Loan | null } | null>(null);
+  // "Add another" on a person's page opens this with their name and direction filled in;
+  // "Edit loan" opens it on an existing loan.
+  const params = useLocalSearchParams<{ person?: string; direction?: LoanDirection; edit?: string }>();
+  const editId = params.edit ? Number(params.edit) : null;
+  const [direction, setDirection] = useState<LoanDirection>(params.direction === 'borrowed' ? 'borrowed' : 'lent');
+  const [person, setPerson] = useState(params.person ?? '');
   const [amountText, setAmountText] = useState('');
   const [accountId, setAccountId] = useState<number | null>(null);
   const [day, setDay] = useState(() => toISODate(new Date()));
-  const [dueDays, setDueDays] = useState<number | null>(null);
+  // A preset length from the loan date, or 'kept' for an edited loan's existing due date.
+  const [dueDays, setDueDays] = useState<number | null | 'kept'>(null);
+  const [keptDue, setKeptDue] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [runSave, saving] = useSingleFlight();
 
   useEffect(() => {
-    loadForm(db).then((loaded) => {
+    loadForm(db, editId).then((loaded) => {
       setLists(loaded);
-      setAccountId(defaultAccount(loaded.accounts)?.id ?? null);
+      const loan = loaded.editing;
+      if (loan) {
+        setDirection(loan.direction);
+        setPerson(loan.person);
+        setAmountText(formatAmount(loan.amount, { symbol: false }));
+        setAccountId(loan.account_id);
+        setDay(loan.date);
+        setNote(loan.note);
+        setKeptDue(loan.due_date);
+        setDueDays(loan.due_date ? 'kept' : null);
+      } else {
+        setAccountId(defaultAccount(loaded.accounts)?.id ?? null);
+      }
     });
-  }, [db]);
+  }, [db, editId]);
 
   if (!lists) return null;
+  const editing = lists.editing;
 
-  const today = toISODate(new Date());
-  const dayOptions = [
-    { iso: today, label: t('add.today') },
-    { iso: addDays(today, -1), label: t('add.yesterday') },
-    { iso: addDays(today, -2), label: t('add.dayBefore') },
-  ];
   const color = direction === 'lent' ? theme.expense : theme.income;
   const clearError = () => setError(null);
 
@@ -74,11 +105,26 @@ export default function NewLoanSheet() {
       setError(t('loan.needPerson'));
       return;
     }
+    if (editing && amount !== null && amount < editing.paid) {
+      haptic.warn();
+      setError(t('loan.belowRepaid').replace('{amount}', money(editing.paid)));
+      return;
+    }
     if (accountId !== null) {
-      // Lending takes money out like an expense; borrowing brings it in like income.
+      // When editing, check against the balances as they were before this loan.
+      const current = await listAccounts(db);
+      const accounts =
+        editing && editing.account_id !== null
+          ? withoutTransaction(current, {
+              amount: editing.amount,
+              type: asTxnType(editing.direction),
+              account_id: editing.account_id,
+              to_account_id: null,
+            })
+          : current;
       const invalid = validateTransaction(
-        { amount, type: direction === 'lent' ? 'expense' : 'income', accountId, toAccountId: null },
-        await listAccounts(db)
+        { amount, type: asTxnType(direction), accountId, toAccountId: null },
+        accounts
       );
       if (invalid) {
         haptic.warn();
@@ -90,15 +136,17 @@ export default function NewLoanSheet() {
       setError(t('add.noAmount'));
       return;
     }
-    await addLoan(db, {
+    const loan = {
       person,
       direction,
       amount: amount as number,
       account_id: accountId,
       date: day,
-      due_date: dueDays === null ? null : addDays(day, dueDays),
+      due_date: dueDays === 'kept' ? keptDue : dueDays === null ? null : addDays(day, dueDays),
       note,
-    });
+    };
+    if (editing) await updateLoan(db, editing.id, loan);
+    else await addLoan(db, loan);
     haptic.success();
     router.back();
   }
@@ -120,13 +168,14 @@ export default function NewLoanSheet() {
         }}>
         <View style={[styles.header, { paddingTop: insets.top + Space.sm }]}>
           <ThemedText type="h2" accessibilityRole="header" numberOfLines={1} style={styles.title}>
-            {t('loan.new')}
+            {editing ? t('loan.edit') : t('loan.new')}
           </ThemedText>
           <IconButton icon="close" label={t('add.close')} onPress={() => router.back()} />
         </View>
       </View>
 
       <View style={styles.container}>
+        {!(editing && editing.paid > 0) && (
         <Segmented
           accessibilityLabel={t('loan.new')}
           options={[
@@ -139,6 +188,7 @@ export default function NewLoanSheet() {
             setDirection(v);
           }}
         />
+        )}
 
         <View style={styles.amountBlock}>
           <Amount type="h2" color={color}>
@@ -208,20 +258,22 @@ export default function NewLoanSheet() {
         )}
 
         <SectionHeader title={t('loan.date')} />
-        <ChipRow>
-          {dayOptions.map((o) => (
-            <Chip key={o.iso} label={o.label} icon="calendar" selected={day === o.iso} onPress={() => setDay(o.iso)} />
-          ))}
-        </ChipRow>
-        <ThemedText themeColor="textSecondary">{date(day)}</ThemedText>
+        <DateField value={day} onChange={setDay} />
 
         <SectionHeader title={t('loan.due')} />
         <ChipRow>
+          {keptDue && (
+            <Chip label={shortDate(keptDue)} icon="calendar" selected={dueDays === 'kept'} onPress={() => setDueDays('kept')} />
+          )}
           {DUE_OPTIONS.map((o) => (
             <Chip key={o.key} label={t(o.key)} selected={dueDays === o.days} onPress={() => setDueDays(o.days)} />
           ))}
         </ChipRow>
-        {dueDays !== null && <ThemedText themeColor="textSecondary">{date(addDays(day, dueDays))}</ThemedText>}
+        {dueDays !== null && (
+          <ThemedText themeColor="textSecondary">
+            {date(dueDays === 'kept' && keptDue ? keptDue : addDays(day, dueDays === 'kept' ? 0 : dueDays))}
+          </ThemedText>
+        )}
 
         <Input value={note} onChangeText={setNote} placeholder={t('loan.note')} accessibilityLabel={t('loan.note')} />
 

@@ -23,10 +23,12 @@ import {
   addLoanPayment,
   defaultAccount,
   deleteLoan,
+  deleteLoanPayment,
   getLoan,
   listAccounts,
   listLoanPayments,
   setLoanSettled,
+  type LoanPayment,
 } from '@/db/repo';
 import { useSingleFlight } from '@/hooks/use-single-flight';
 import { useFocusData } from '@/hooks/use-focus-data';
@@ -126,6 +128,22 @@ export default function LoanDetailScreen() {
     reload();
   }
 
+  function confirmDeletePayment(payment: LoanPayment) {
+    haptic.warn();
+    Alert.alert(t('loan.deleteRepaymentTitle'), money(payment.amount), [
+      { text: t('add.cancel'), style: 'cancel' },
+      {
+        text: t('txn.delete'),
+        style: 'destructive',
+        onPress: async () => {
+          await deleteLoanPayment(db, payment);
+          haptic.success();
+          reload();
+        },
+      },
+    ]);
+  }
+
   function confirmDelete() {
     if (!loan) return;
     haptic.warn();
@@ -187,6 +205,12 @@ export default function LoanDetailScreen() {
               </ThemedText>
             </View>
             <Amount color={color}>{money(p.amount)}</Amount>
+            <IconButton
+              icon="trash"
+              label={t('loan.deleteRepayment')}
+              color={theme.textSecondary}
+              onPress={() => confirmDeletePayment(p)}
+            />
           </View>
         ))}
 
@@ -247,6 +271,12 @@ export default function LoanDetailScreen() {
           ))}
       </Card>
 
+      <Button
+        label={t('loan.edit')}
+        icon="pencil"
+        variant="secondary"
+        onPress={() => router.push({ pathname: '/loans/new', params: { edit: String(loan.id) } })}
+      />
       <Button
         label={loan.settled ? t('loan.reopen') : t('loan.markSettled')}
         icon={loan.settled ? 'undo' : 'checkmark'}

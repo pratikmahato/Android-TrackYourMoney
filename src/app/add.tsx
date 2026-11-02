@@ -1,13 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DateField } from '@/components/date-field';
 import { ThemedText } from '@/components/themed-text';
 import {
   Amount,
   Button,
+  CheckRow,
   Chip,
   ChipRow,
   Icon,
@@ -21,17 +23,22 @@ import {
 } from '@/components/ui';
 import { Radius, ScreenPadding, Space, Type } from '@/constants/theme';
 import {
+  addRecurring,
   addTransaction,
+  deleteTransaction,
   getInboxSms,
+  getTransaction,
   getPinnedCategories,
   listAccounts,
   listCategories,
   resolveInboxSms,
   setPinnedCategories,
+  updateTransaction,
   defaultAccount,
   type Account,
   type Category,
   type InboxSms,
+  type Transaction,
 } from '@/db/repo';
 import { useSingleFlight } from '@/hooks/use-single-flight';
 import { useKeyboardVisible } from '@/hooks/use-keyboard-visible';
@@ -39,15 +46,16 @@ import { useTheme } from '@/hooks/use-theme';
 import { usePrefs } from '@/i18n/prefs';
 import { cardOwed } from '@/lib/cards';
 import { orderByPins, togglePin, type TxnType } from '@/lib/categories';
-import { addDays, toISODate } from '@/lib/dates';
+import { toISODate } from '@/lib/dates';
 import { haptic } from '@/lib/haptics';
 import { ACCOUNT_KIND_ICON, categoryColor } from '@/lib/icons';
 import { formatAmount, parseAmountInput, sanitizeAmountInput } from '@/lib/money';
 import { parseEntry } from '@/lib/parser';
-import { syncInboxReminder } from '@/lib/reminders';
+import { ensureNotificationPermission, syncInboxReminder, syncRecurringReminders } from '@/lib/reminders';
+import { dayOfMonth, nextOccurrence } from '@/lib/recurring';
 import { parseBankSms } from '@/lib/sms';
 import { txnErrorMessage } from '@/lib/txn-error-message';
-import { validateTransaction } from '@/lib/validation';
+import { validateTransaction, withoutTransaction } from '@/lib/validation';
 
 const TXN_TYPES = ['expense', 'income', 'transfer'] as const;
 
@@ -145,24 +153,39 @@ function typedForm(type: TxnType, accounts: Account[], categories: Category[]): 
   };
 }
 
-async function loadLists(db: SQLiteDatabase, smsId: number | null) {
-  const [accounts, categories, pinned, sms] = await Promise.all([
+function formFromTxn(txn: Transaction): Form {
+  return {
+    amountText: formatAmount(txn.amount, { symbol: false }),
+    type: txn.type,
+    categoryId: txn.category_id,
+    accountId: txn.account_id,
+    toAccountId: txn.to_account_id,
+    date: txn.date,
+    note: txn.note,
+  };
+}
+
+async function loadLists(db: SQLiteDatabase, smsId: number | null, editId: number | null) {
+  const [accounts, categories, pinned, sms, editing] = await Promise.all([
     listAccounts(db),
     listCategories(db),
     getPinnedCategories(db),
     smsId === null ? null : getInboxSms(db, smsId),
+    editId === null ? null : getTransaction(db, editId),
   ]);
-  return { accounts, categories, pinned, sms };
+  return { accounts, categories, pinned, sms, editing };
 }
 
 export default function AddTransactionSheet() {
   const db = useSQLiteContext();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { t, date, money, categoryName, lang } = usePrefs();
-  const params = useLocalSearchParams<{ text?: string; sms?: string; payCard?: string; type?: string }>();
+  const { t, money, categoryName, lang, calendar } = usePrefs();
+  const params = useLocalSearchParams<{ text?: string; sms?: string; payCard?: string; type?: string; edit?: string }>();
   const { text } = params;
   const smsId = params.sms ? Number(params.sms) : null;
+  // Tapping a transaction opens this form on it.
+  const editId = params.edit ? Number(params.edit) : null;
   const payCardId = params.payCard ? Number(params.payCard) : null;
   // Home's quick actions open the form on a given type.
   const startType = TXN_TYPES.find((v) => v === params.type) ?? null;
@@ -171,29 +194,33 @@ export default function AddTransactionSheet() {
     categories: Category[];
     pinned: number[];
     sms: InboxSms | null;
+    editing: Transaction | null;
   } | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [repeat, setRepeat] = useState(false);
   const [runSave, saving] = useSingleFlight();
   const keyboardVisible = useKeyboardVisible();
 
   useEffect(() => {
-    loadLists(db, smsId).then((loaded) => {
+    loadLists(db, smsId, editId).then((loaded) => {
       setLists(loaded);
       setForm(
-        loaded.sms
-          ? formFromSms(loaded.sms, loaded.accounts, loaded.categories)
-          : payCardId !== null
-            ? cardPaymentForm(payCardId, loaded.accounts, loaded.categories)
-            : startType
-              ? typedForm(startType, loaded.accounts, loaded.categories)
-              : initialForm(text, loaded.accounts, loaded.categories)
+        loaded.editing
+          ? formFromTxn(loaded.editing)
+          : loaded.sms
+            ? formFromSms(loaded.sms, loaded.accounts, loaded.categories)
+            : payCardId !== null
+              ? cardPaymentForm(payCardId, loaded.accounts, loaded.categories)
+              : startType
+                ? typedForm(startType, loaded.accounts, loaded.categories)
+                : initialForm(text, loaded.accounts, loaded.categories)
       );
     });
-  }, [db, text, smsId, payCardId, startType]);
+  }, [db, text, smsId, payCardId, startType, editId]);
 
   if (!lists || !form) return null;
-  const { accounts, categories, pinned, sms } = lists;
+  const { accounts, categories, pinned, sms, editing } = lists;
 
   function togglePinned(id: number) {
     haptic.tap();
@@ -218,24 +245,23 @@ export default function AddTransactionSheet() {
 
   const typeColor = form.type === 'expense' ? theme.expense : form.type === 'income' ? theme.income : theme.info;
   const sign = form.type === 'expense' ? '−' : form.type === 'income' ? '+' : '';
-  const today = toISODate(new Date());
-  const dateOptions = [
-    { iso: today, label: t('add.today') },
-    { iso: addDays(today, -1), label: t('add.yesterday') },
-    { iso: addDays(today, -2), label: t('add.dayBefore') },
-  ];
 
   async function save() {
     if (!form) return;
     const amount = parseAmountInput(form.amountText);
-    // Balances can change between opening the sheet and saving, so re-read them.
-    const invalid = validateTransaction({ ...form, amount }, await listAccounts(db));
+    // Balances can change between opening the sheet and saving, so re-read them. When
+    // editing, check against the balances as they were before this transaction.
+    const current = await listAccounts(db);
+    const invalid = validateTransaction(
+      { ...form, amount },
+      editing ? withoutTransaction(current, editing) : current
+    );
     if (invalid || amount === null || form.accountId === null) {
       haptic.warn();
       setError(invalid ? txnErrorMessage(invalid, t, money) : t('add.noAmount'));
       return;
     }
-    const transactionId = await addTransaction(db, {
+    const txn = {
       amount,
       type: form.type,
       category_id: form.categoryId,
@@ -243,13 +269,48 @@ export default function AddTransactionSheet() {
       to_account_id: form.toAccountId,
       date: form.date,
       note: form.note.trim(),
-    });
+    };
+    if (editing) {
+      await updateTransaction(db, editing.id, txn);
+      haptic.success();
+      router.back();
+      return;
+    }
+    const transactionId = await addTransaction(db, txn);
+    if (repeat) {
+      // Monthly on this day in the calendar the user reads dates in.
+      const day = dayOfMonth(txn.date, calendar);
+      await addRecurring(db, {
+        ...txn,
+        calendar,
+        day,
+        next_date: nextOccurrence(txn.date, day, calendar),
+      });
+      await ensureNotificationPermission();
+      await syncRecurringReminders(db, t, categoryName);
+    }
     if (sms) {
       await resolveInboxSms(db, sms.id, { status: 'recorded', transactionId });
       syncInboxReminder(db, t);
     }
     haptic.success();
     router.back();
+  }
+
+  function confirmDelete() {
+    if (!editing) return;
+    haptic.warn();
+    Alert.alert(t('txn.deleteTitle'), money(editing.amount), [
+      { text: t('add.cancel'), style: 'cancel' },
+      {
+        text: t('txn.delete'),
+        style: 'destructive',
+        onPress: async () => {
+          await deleteTransaction(db, editing.id);
+          router.back();
+        },
+      },
+    ]);
   }
 
   const accountChips = (list: Account[], selected: number | null, onSelect: (id: number) => void) => (
@@ -280,7 +341,7 @@ export default function AddTransactionSheet() {
       <View style={{ backgroundColor: theme.background, borderBottomColor: theme.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
         <View style={[styles.header, { paddingTop: insets.top + Space.sm }]}>
           <ThemedText type="h2" accessibilityRole="header" numberOfLines={1} style={styles.title}>
-            {t('add.title')}
+            {editing ? t('add.editTitle') : t('add.title')}
           </ThemedText>
           <IconButton icon="close" label={t('add.close')} onPress={() => router.back()} />
         </View>
@@ -317,7 +378,7 @@ export default function AddTransactionSheet() {
           placeholder="0"
           placeholderTextColor={theme.disabled}
           keyboardType="decimal-pad"
-          autoFocus={!text}
+          autoFocus={!text && !editing}
           accessibilityLabel={`${t(`type.${form.type}`)}, ${t('add.amount')}`}
           style={[styles.amountInput, { color: typeColor }]}
         />
@@ -401,18 +462,7 @@ export default function AddTransactionSheet() {
       )}
 
       <SectionHeader title={t('add.date')} />
-      <ChipRow>
-        {dateOptions.map((o) => (
-          <Chip
-            key={o.iso}
-            label={o.label}
-            icon="calendar"
-            selected={form.date === o.iso}
-            onPress={() => update({ date: o.iso })}
-          />
-        ))}
-      </ChipRow>
-      <ThemedText themeColor="textSecondary">{date(form.date)}</ThemedText>
+      <DateField value={form.date} onChange={(iso) => update({ date: iso })} />
 
       <Input
         value={form.note}
@@ -421,9 +471,19 @@ export default function AddTransactionSheet() {
         accessibilityLabel={t('add.note')}
       />
 
+      {!editing && !sms && (
+        <CheckRow
+          checked={repeat}
+          onChange={setRepeat}
+          label={t('recurring.repeat')}
+          hint={t('recurring.repeatHint')}
+        />
+      )}
+
       {error && <Notice tone="danger" message={error} />}
 
       <Button label={t('add.save')} icon="checkmark" loading={saving} onPress={() => runSave(save)} />
+      {editing && <Button label={t('txn.delete')} icon="trash" variant="destructive" onPress={confirmDelete} />}
       </View>
     </ScrollView>
   );
