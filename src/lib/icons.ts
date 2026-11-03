@@ -56,6 +56,7 @@ export const ICONS = {
   repeat: { ios: 'arrow.triangle.2.circlepath', android: 'autorenew' },
   upload: { ios: 'square.and.arrow.up', android: 'upload' },
   download: { ios: 'square.and.arrow.down', android: 'download' },
+  list: { ios: 'list.bullet.rectangle', android: 'receipt_long' },
 } satisfies Record<string, IconSpec>;
 
 export type IconId = keyof typeof ICONS;

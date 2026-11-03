@@ -6,7 +6,7 @@ import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { CategoryManager } from '@/components/category-manager';
 import { SmsSettings } from '@/components/sms-settings';
@@ -175,13 +175,31 @@ export default function SettingsScreen() {
     ]);
   }
 
+  /** Opens the share sheet; resolves true only when the file was actually saved or sent. */
+  async function shareBackupFile(uri: string): Promise<boolean> {
+    if (Platform.OS === 'ios') {
+      // iOS reports whether an action completed: closing the sheet, or backing out of
+      // "Save to Files", comes back as dismissed.
+      const result = await Share.share({ url: uri });
+      return result.action === Share.sharedAction;
+    }
+    // Android's share sheet doesn't say what happened, so ask.
+    await Sharing.shareAsync(uri, { mimeType: 'application/json', dialogTitle: t('backup.title') });
+    return new Promise((resolve) =>
+      Alert.alert(t('backup.title'), t('backup.savedQuestion'), [
+        { text: t('backup.savedNo'), style: 'cancel', onPress: () => resolve(false) },
+        { text: t('backup.savedYes'), onPress: () => resolve(true) },
+      ], { cancelable: true, onDismiss: () => resolve(false) })
+    );
+  }
+
   async function backUp() {
     try {
       const today = toISODate(new Date());
       const file = new File(Paths.cache, backupFileName(today));
       file.create({ overwrite: true });
       file.write(JSON.stringify(await exportBackup(db)));
-      await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: t('backup.title') });
+      if (!(await shareBackupFile(file.uri))) return;
       await setSetting(db, LAST_BACKUP_SETTING, today);
       haptic.success();
       reloadExtras();

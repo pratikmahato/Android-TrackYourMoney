@@ -2,7 +2,7 @@
   "expo": {
     "name": "Hisab",
     "slug": "hisab",
-    "version": "1.0.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "hisab",
@@ -10,9 +10,11 @@
     "ios": {
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.manishkandel.hisab",
-      "appleTeamId": "6C74QA7J7V"
+      "appleTeamId": "6C74QA7J7V",
+      "buildNumber": "3"
     },
     "android": {
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#176B50",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

@@ -434,7 +434,7 @@ export function CheckRow({
   );
 }
 
-export function ProgressBar({ fraction, color }: { fraction: number; color: string }) {
+export function ProgressBar({ fraction, color, trackColor }: { fraction: number; color: string; trackColor?: string }) {
   const theme = useTheme();
   const width = useSharedValue(0);
   useEffect(() => {
@@ -445,7 +445,7 @@ export function ProgressBar({ fraction, color }: { fraction: number; color: stri
     <View
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: 100, now: Math.round(Math.min(fraction, 1) * 100) }}
-      style={[styles.track, { backgroundColor: theme.surfaceElevated }]}>
+      style={[styles.track, { backgroundColor: trackColor ?? theme.surfaceElevated }]}>
       <Animated.View style={[styles.fill, { backgroundColor: color }, fill]} />
     </View>
   );

@@ -5,6 +5,7 @@ import { Alert as Dialog, Pressable, StyleSheet, TextInput, View } from 'react-n
 
 import { ThemedText } from '@/components/themed-text';
 import { TransactionRow } from '@/components/transaction-row';
+import { TransactionSheet } from '@/components/transaction-sheet';
 import {
   Amount,
   Button,
@@ -37,6 +38,7 @@ import {
   setRecurringNext,
   totalsForRange,
   type RecurringRule,
+  type Transaction,
 } from '@/db/repo';
 import { useSingleFlight } from '@/hooks/use-single-flight';
 import { useFocusData } from '@/hooks/use-focus-data';
@@ -44,7 +46,7 @@ import { useResetOnBlur } from '@/hooks/use-reset-on-blur';
 import { useTheme } from '@/hooks/use-theme';
 import { usePrefs } from '@/i18n/prefs';
 import { cardOwed, daysUntil, nextDueDate } from '@/lib/cards';
-import { bsMonthOf, bsMonthRange, daysLeftInBsMonth, toISODate } from '@/lib/dates';
+import { addDays, bsMonthOf, bsMonthRange, daysLeftInBsMonth, toISODate } from '@/lib/dates';
 import { haptic } from '@/lib/haptics';
 import { ACCOUNT_KIND_COLOR, ACCOUNT_KIND_ICON, type IconId } from '@/lib/icons';
 import { daysSinceBackup } from '@/lib/backup';
@@ -62,6 +64,8 @@ const WARN_AT = 0.85;
 const CARD_ALERT_DAYS = 3;
 /** Home suggests a backup once this many days have passed since the last one. */
 const BACKUP_ALERT_DAYS = 30;
+/** Recent transactions shown on Home; the rest are in Activity. */
+const RECENT_COUNT = 6;
 
 async function loadHome(db: SQLiteDatabase) {
   const today = toISODate(new Date());
@@ -72,7 +76,7 @@ async function loadHome(db: SQLiteDatabase) {
     listCategories(db, { includeRemoved: true }),
     totalsForRange(db, range),
     budgetLines(db, month, range),
-    listTransactions(db, ALL_TIME, 5),
+    listTransactions(db, ALL_TIME, RECENT_COUNT),
     countPendingSms(db),
     listLoans(db),
     listDueRecurring(db, today),
@@ -105,6 +109,17 @@ async function loadHome(db: SQLiteDatabase) {
   };
 }
 
+/** Consecutive transactions grouped under their date, newest first (as listed). */
+function groupByDay(txns: Transaction[]) {
+  const groups: { date: string; txns: Transaction[] }[] = [];
+  for (const txn of txns) {
+    const last = groups.at(-1);
+    if (last && last.date === txn.date) last.txns.push(txn);
+    else groups.push({ date: txn.date, txns: [txn] });
+  }
+  return groups;
+}
+
 export default function HomeScreen() {
   const db = useSQLiteContext();
   const theme = useTheme();
@@ -113,8 +128,12 @@ export default function HomeScreen() {
   const [runRecurring, recordingRecurring] = useSingleFlight();
   const [entry, setEntry] = useState('');
   const [entryFocused, setEntryFocused] = useState(false);
+  const [viewing, setViewing] = useState<Transaction | null>(null);
 
-  useResetOnBlur(() => setEntry(''));
+  useResetOnBlur(() => {
+    setEntry('');
+    setViewing(null);
+  });
 
   function submit(text: string) {
     if (!text.trim()) return;
@@ -151,9 +170,8 @@ export default function HomeScreen() {
 
   // Savings accounts are tracked in Settings but kept out of the spendable total, and card
   // debt is shown on its own card rather than subtracted from it.
-  const balance = data.accounts
-    .filter((a) => !a.is_savings && a.kind !== 'card')
-    .reduce((sum, a) => sum + a.balance, 0);
+  const spendable = data.accounts.filter((a) => !a.is_savings && a.kind !== 'card');
+  const balance = spendable.reduce((sum, a) => sum + a.balance, 0);
   const cardRows = data.accounts
     .filter((a) => a.kind === 'card')
     .map((card) => {
@@ -165,6 +183,16 @@ export default function HomeScreen() {
   const accountMap = new Map(data.accounts.map((a) => [a.id, a]));
   const hidden = hideAmounts === 'on';
   const isNew = data.recent.length === 0;
+  const showBackupAlert = !isNew && (data.backupAge === null || data.backupAge >= BACKUP_ALERT_DAYS);
+  const needsAttention =
+    data.pendingSms > 0 ||
+    dueSoon.length > 0 ||
+    data.loanSummary.overdue > 0 ||
+    showBackupAlert ||
+    data.due.length > 0;
+
+  const dayLabel = (iso: string) =>
+    iso === data.today ? t('add.today') : iso === addDays(data.today, -1) ? t('add.yesterday') : shortDate(iso);
 
   const quickActions: { icon: IconId; label: string; color: string; href: Href }[] = [
     {
@@ -192,7 +220,17 @@ export default function HomeScreen() {
     <Screen
       title={t('home.greeting')}
       headerRight={<IconButton icon="tray" label={t('sms.open')} onPress={() => router.push('/inbox')} />}
-      overlay={<Fab onPress={() => router.push('/add')} accessibilityLabel={t('add.title')} />}>
+      overlay={
+        <>
+          <Fab onPress={() => router.push('/add')} accessibilityLabel={t('add.title')} />
+          <TransactionSheet
+            txn={viewing}
+            categories={categoryMap}
+            accounts={accountMap}
+            onClose={() => setViewing(null)}
+          />
+        </>
+      }>
       <SummaryCard>
         <View style={styles.summaryTop}>
           <ThemedText type="label" style={[styles.flex, { color: theme.onSummaryMuted }]}>
@@ -208,9 +246,28 @@ export default function HomeScreen() {
         <Amount type="display" color={theme.onSummary}>
           {money(balance)}
         </Amount>
-        <View style={[styles.flowRow, { borderTopColor: withAlpha('#FFFFFF', 0.14) }]}>
-          <FlowStat icon="arrowDown" label={t('home.earned')} value={`+${money(data.totals.income)}`} />
-          <FlowStat icon="arrowUp" label={t('home.spent')} value={`−${money(data.totals.expense)}`} />
+        <View style={[styles.summarySection, { borderTopColor: withAlpha(theme.onSummary, 0.14) }]}>
+          <ThemedText type="label" style={{ color: theme.onSummaryMuted }}>
+            {t('home.thisMonth')}
+          </ThemedText>
+          <View style={styles.flowRow}>
+            <FlowStat icon="arrowDown" label={t('home.earned')} value={`+${money(data.totals.income)}`} />
+            <FlowStat icon="arrowUp" label={t('home.spent')} value={`−${money(data.totals.expense)}`} />
+          </View>
+          {data.budget ? (
+            <BudgetStatus {...data.budget} />
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.navigate('/budgets')}
+              style={({ pressed }) => [styles.budgetSetup, pressed && { opacity: 0.6 }]}>
+              <Icon id="target" size={16} color={theme.onSummary} />
+              <ThemedText type="bodyMedium" style={[styles.flex, { color: theme.onSummary }]}>
+                {t('home.budgetSetup')}
+              </ThemedText>
+              <Icon id="chevronRight" size={14} color={theme.onSummaryMuted} />
+            </Pressable>
+          )}
         </View>
       </SummaryCard>
 
@@ -275,6 +332,7 @@ export default function HomeScreen() {
         </ChipRow>
       )}
 
+      {needsAttention && <SectionHeader title={t('home.attention')} />}
       {data.pendingSms > 0 && (
         <Alert
           icon="tray"
@@ -311,8 +369,7 @@ export default function HomeScreen() {
           onPress={() => router.push('/loans')}
         />
       )}
-
-      {!isNew && (data.backupAge === null || data.backupAge >= BACKUP_ALERT_DAYS) && (
+      {showBackupAlert && (
         <Alert
           icon="upload"
           color={theme.info}
@@ -324,83 +381,67 @@ export default function HomeScreen() {
           onPress={() => router.navigate('/settings')}
         />
       )}
-
       {data.due.length > 0 && (
-        <>
-          <SectionHeader
-            title={t('recurring.due')}
-            action={{ label: t('recurring.manage'), onPress: () => router.push('/recurring') }}
-          />
-          <Card>
-            {data.due.map((rule) => {
-              const category = rule.category_id === null ? undefined : categoryMap.get(rule.category_id);
-              const sign = rule.type === 'expense' ? '−' : rule.type === 'income' ? '+' : '';
-              return (
-                <View key={rule.id} style={styles.dueItem}>
-                  <View style={styles.rowCenter}>
-                    <IconTile
-                      icon={rule.type === 'transfer' ? 'transfer' : (category?.icon ?? 'repeat')}
-                      color={rule.type === 'transfer' ? theme.info : theme.gold}
-                    />
-                    <View style={styles.flex}>
-                      <ThemedText type="bodyMedium" numberOfLines={1}>
-                        {recurringLabel(rule, categoryMap, t, categoryName)}
-                      </ThemedText>
-                      <ThemedText type="label" themeColor="textSecondary">
-                        {t('recurring.dueOn').replace('{date}', shortDate(rule.next_date))}
-                      </ThemedText>
-                    </View>
-                    <Amount
-                      color={rule.type === 'expense' ? theme.expense : rule.type === 'income' ? theme.income : theme.text}>
-                      {`${sign}${money(rule.amount)}`}
-                    </Amount>
+        <Card>
+          <View style={styles.rowCenter}>
+            <ThemedText type="h4" style={styles.flex}>
+              {t('recurring.due')}
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/recurring')}
+              hitSlop={Space.sm}
+              style={({ pressed }) => pressed && { opacity: 0.6 }}>
+              <ThemedText type="bodyMedium" style={{ color: theme.brand }}>
+                {t('recurring.manage')}
+              </ThemedText>
+            </Pressable>
+          </View>
+          {data.due.map((rule) => {
+            const category = rule.category_id === null ? undefined : categoryMap.get(rule.category_id);
+            const sign = rule.type === 'expense' ? '−' : rule.type === 'income' ? '+' : '';
+            return (
+              <View key={rule.id} style={styles.dueItem}>
+                <View style={styles.rowCenter}>
+                  <IconTile
+                    icon={rule.type === 'transfer' ? 'transfer' : (category?.icon ?? 'repeat')}
+                    color={rule.type === 'transfer' ? theme.info : theme.gold}
+                  />
+                  <View style={styles.flex}>
+                    <ThemedText type="bodyMedium" numberOfLines={1}>
+                      {recurringLabel(rule, categoryMap, t, categoryName)}
+                    </ThemedText>
+                    <ThemedText type="label" themeColor="textSecondary">
+                      {t('recurring.dueOn').replace('{date}', shortDate(rule.next_date))}
+                    </ThemedText>
                   </View>
-                  <View style={styles.dueActions}>
-                    <View style={styles.flex}>
-                      <Button
-                        label={t('recurring.skip')}
-                        variant="secondary"
-                        onPress={() => runRecurring(() => skipDue(rule))}
-                      />
-                    </View>
-                    <View style={styles.flex}>
-                      <Button
-                        label={t('recurring.record')}
-                        icon="checkmark"
-                        loading={recordingRecurring}
-                        onPress={() => runRecurring(() => recordDue(rule))}
-                      />
-                    </View>
+                  <Amount
+                    color={rule.type === 'expense' ? theme.expense : rule.type === 'income' ? theme.income : theme.text}>
+                    {`${sign}${money(rule.amount)}`}
+                  </Amount>
+                </View>
+                <View style={styles.dueActions}>
+                  <View style={styles.flex}>
+                    <Button
+                      label={t('recurring.skip')}
+                      variant="secondary"
+                      onPress={() => runRecurring(() => skipDue(rule))}
+                    />
+                  </View>
+                  <View style={styles.flex}>
+                    <Button
+                      label={t('recurring.record')}
+                      icon="checkmark"
+                      loading={recordingRecurring}
+                      onPress={() => runRecurring(() => recordDue(rule))}
+                    />
                   </View>
                 </View>
-              );
-            })}
-          </Card>
-        </>
+              </View>
+            );
+          })}
+        </Card>
       )}
-
-      <Card>
-        <View style={styles.rowCenter}>
-          <ThemedText type="h4" style={styles.flex}>
-            {t('home.budgetStatus')}
-          </ThemedText>
-          {data.budget && (
-            <ThemedText type="label" themeColor="textSecondary">
-              {num(data.budget.daysLeft)} {t('budget.daysLeft')}
-            </ThemedText>
-          )}
-        </View>
-        {data.budget ? (
-          <BudgetStatus {...data.budget} />
-        ) : (
-          <View style={styles.rowCenter}>
-            <ThemedText type="label" themeColor="textSecondary" style={styles.flex}>
-              {t('home.noBudget')}
-            </ThemedText>
-            <Button variant="secondary" icon="target" label={t('home.setBudget')} onPress={() => router.navigate('/budgets')} />
-          </View>
-        )}
-      </Card>
 
       <SectionHeader
         title={t('home.recent')}
@@ -410,15 +451,24 @@ export default function HomeScreen() {
         {isNew ? (
           <EmptyState icon="tray" title={t('home.emptyTitle')} subtitle={t('home.emptySubtitle')} />
         ) : (
-          data.recent.map((txn) => (
-            <TransactionRow
-              key={txn.id}
-              txn={txn}
-              categories={categoryMap}
-              accounts={accountMap}
-              showDate
-              onPress={() => router.push({ pathname: '/add', params: { edit: String(txn.id) } })}
-            />
+          groupByDay(data.recent).map((group) => (
+            <View key={group.date} style={styles.dayGroup}>
+              <ThemedText type="label" themeColor="textSecondary">
+                {dayLabel(group.date)}
+              </ThemedText>
+              {group.txns.map((txn) => (
+                <TransactionRow
+                  key={txn.id}
+                  txn={txn}
+                  categories={categoryMap}
+                  accounts={accountMap}
+                  onPress={() => {
+                    haptic.tap();
+                    setViewing(txn);
+                  }}
+                />
+              ))}
+            </View>
           ))
         )}
       </Card>
@@ -516,7 +566,7 @@ function FlowStat({ icon, label, value }: { icon: 'arrowUp' | 'arrowDown'; label
   const theme = useTheme();
   return (
     <View style={styles.flowStat}>
-      <View style={[styles.flowIcon, { backgroundColor: withAlpha('#FFFFFF', 0.12) }]}>
+      <View style={[styles.flowIcon, { backgroundColor: withAlpha(theme.onSummary, 0.12) }]}>
         <Icon id={icon} size={14} color={theme.onSummary} weight="semibold" />
       </View>
       <View style={styles.flex}>
@@ -529,33 +579,46 @@ function FlowStat({ icon, label, value }: { icon: 'arrowUp' | 'arrowDown'; label
   );
 }
 
+/** Month budget on the summary card; the wording, not just the bar color, says when it's over. */
 function BudgetStatus({ limit, spent, daysLeft }: { limit: number; spent: number; daysLeft: number }) {
   const theme = useTheme();
-  const { t, money } = usePrefs();
+  const { t, money, num } = usePrefs();
   const fraction = limit ? spent / limit : 0;
   const over = spent > limit;
-  const color = over ? theme.danger : fraction >= WARN_AT ? theme.warning : theme.brand;
   const remaining = limit - spent;
   return (
-    <>
-      <View style={styles.rowBaseline}>
-        <Amount type="h3" color={over ? theme.danger : theme.text}>
-          {over ? `${t('budget.over')} ${money(-remaining)}` : money(remaining)}
-        </Amount>
-        {!over && <ThemedText themeColor="textSecondary">{t('home.remaining')}</ThemedText>}
-      </View>
-      <ProgressBar fraction={fraction} color={color} />
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.navigate('/budgets')}
+      style={({ pressed }) => [styles.budget, pressed && { opacity: 0.7 }]}>
       <View style={styles.rowCenter}>
-        <ThemedText type="label" themeColor="textSecondary" style={styles.flex}>
-          {money(spent)} {t('home.ofBudget')} {money(limit)}
+        <ThemedText type="label" style={[styles.flex, { color: theme.onSummaryMuted }]}>
+          {t('home.budgetUsed').replace('{spent}', money(spent)).replace('{limit}', money(limit))}
+        </ThemedText>
+        <ThemedText type="label" style={{ color: theme.onSummaryMuted }}>
+          {num(daysLeft)} {t('budget.daysLeft')}
+        </ThemedText>
+      </View>
+      <ProgressBar
+        fraction={fraction}
+        color={over || fraction >= WARN_AT ? theme.goldSoft : theme.onSummary}
+        trackColor={withAlpha(theme.onSummary, 0.16)}
+      />
+      <View style={styles.rowCenter}>
+        <ThemedText type="bodyMedium" style={[styles.flex, { color: over ? theme.goldSoft : theme.onSummary }]}>
+          {over ? `${t('budget.over')} ${money(-remaining)}` : t('home.budgetLeft').replace('{amount}', money(remaining))}
         </ThemedText>
         {!over && daysLeft > 0 && (
-          <ThemedText type="label" themeColor="textSecondary">
-            {money(Math.floor(remaining / daysLeft / 100) * 100)} {t('budget.perDay')}
+          <ThemedText type="label" style={{ color: theme.onSummaryMuted }}>
+            {num(
+              t('home.budgetPerDay')
+                .replace('{amount}', money(Math.floor(remaining / daysLeft / 100) * 100))
+                .replace('{days}', String(daysLeft))
+            )}
           </ThemedText>
         )}
       </View>
-    </>
+    </Pressable>
   );
 }
 
@@ -572,17 +635,18 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
   },
   rowCenter: { flexDirection: 'row', alignItems: 'center', gap: Space.md },
-  rowBaseline: { flexDirection: 'row', alignItems: 'baseline', gap: Space.sm },
   summaryTop: { flexDirection: 'row', alignItems: 'center', marginRight: -Space.md, marginTop: -Space.sm },
-  flowRow: {
-    flexDirection: 'row',
+  summarySection: {
     gap: Space.md,
     marginTop: Space.sm,
     paddingTop: Space.lg,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  flowRow: { flexDirection: 'row', gap: Space.md },
   flowStat: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Space.sm },
   flowIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  budget: { gap: Space.sm, marginTop: Space.xs },
+  budgetSetup: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, minHeight: Size.touch },
   quickRow: { flexDirection: 'row', gap: Space.sm },
   quickAction: {
     flex: 1,
@@ -614,6 +678,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   list: { gap: Space.xs },
+  dayGroup: { gap: Space.xs },
   dueItem: { gap: Space.md },
   dueActions: { flexDirection: 'row', gap: Space.md },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: Space.md, minHeight: Size.touch },
