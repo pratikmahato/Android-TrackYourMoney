@@ -137,6 +137,9 @@ Open **Settings → SMS import** in the app:
 
 - **`sms` build:** tap *Allow SMS access*. New bank SMS go straight to the inbox, with a notification.
   *Import bank SMS from the last 30 days* picks up older ones, skipping any already imported.
+  Android 13 and later block SMS access for apps installed from an APK ("App was denied access to SMS").
+  To allow it, open *Settings → Apps → Hisab*, tap *⋮ → Allow restricted settings*, then
+  *Permissions → SMS → Allow*. The app's *Open App info* button goes straight to that screen.
 - **Either build:** in Messages, long-press a bank SMS → *Share* → *Hisab*. To do that automatically, have
   MacroDroid or Tasker open `hisab://sms?text=<URL-encoded message>` when an SMS arrives.
 

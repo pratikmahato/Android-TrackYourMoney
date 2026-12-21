@@ -159,7 +159,9 @@ const en = {
   'sms.autoHint': 'Only messages with an amount (NPR, Rs, रु) are read, and nothing leaves your phone. OTPs are ignored.',
   'sms.autoAllow': 'Allow SMS access',
   'sms.autoOn': 'On: new bank SMS appear in From SMS',
-  'sms.autoDenied': 'SMS access was not allowed. You can turn it on in Android Settings → Apps → Hisab → Permissions.',
+  'sms.autoDenied':
+    'Android blocks SMS access for apps installed from an APK. In App info, tap ⋮ (top right) → Allow restricted settings, then Permissions → SMS → Allow.',
+  'sms.openAppInfo': 'Open App info',
   'sms.importRecent': 'Import bank SMS from the last 30 days',
   'sms.imported': '{count} SMS added to your list',
   'sms.importedNone': 'No new bank SMS found',
@@ -519,7 +521,9 @@ const ne: Record<StringKey, string> = {
   'sms.autoHint': 'रकम (NPR, Rs, रु) भएका सन्देश मात्र पढिन्छन्, र केही पनि फोनबाट बाहिर जाँदैन। OTP छोडिन्छन्।',
   'sms.autoAllow': 'SMS अनुमति दिनुहोस्',
   'sms.autoOn': 'खुला: नयाँ बैंक SMS "SMS बाट" मा आउँछन्',
-  'sms.autoDenied': 'SMS अनुमति दिइएन। Android सेटिङ → Apps → हिसाब → Permissions मा खोल्न सकिन्छ।',
+  'sms.autoDenied':
+    'APK बाट राखिएका एपलाई Android ले SMS अनुमति रोक्छ। App info मा ⋮ (माथि दायाँ) → Allow restricted settings थिच्नुहोस्, अनि Permissions → SMS → Allow।',
+  'sms.openAppInfo': 'App info खोल्नुहोस्',
   'sms.importRecent': 'पछिल्ला ३० दिनका बैंक SMS ल्याउनुहोस्',
   'sms.imported': '{count} वटा SMS सूचीमा थपिए',
   'sms.importedNone': 'नयाँ बैंक SMS भेटिएन',

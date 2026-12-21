@@ -1,6 +1,6 @@
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AppState, Linking, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, Icon, Notice } from '@/components/ui';
@@ -21,6 +21,17 @@ export function SmsAutoRead() {
   const [denied, setDenied] = useState(false);
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState<number | null>(null);
+
+  // The permission is often granted in Android Settings (see sms.autoDenied), so check again on return.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' || !HisabSms) return;
+      const ok = HisabSms.hasSmsPermission();
+      setGranted(ok);
+      if (ok) setDenied(false);
+    });
+    return () => sub.remove();
+  }, []);
 
   async function allow() {
     if (!HisabSms) return;
@@ -74,7 +85,12 @@ export function SmsAutoRead() {
       ) : (
         <Button label={t('sms.autoAllow')} icon="checkmark" onPress={allow} />
       )}
-      {denied && <Notice tone="warning" message={t('sms.autoDenied')} />}
+      {denied && (
+        <>
+          <Notice tone="warning" message={t('sms.autoDenied')} />
+          <Button label={t('sms.openAppInfo')} icon="gear" variant="secondary" onPress={() => Linking.openSettings()} />
+        </>
+      )}
       {imported !== null && (
         <Notice
           tone="info"
