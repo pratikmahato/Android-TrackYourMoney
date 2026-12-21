@@ -1,4 +1,4 @@
-const { AndroidConfig, withAndroidManifest } = require('expo/config-plugins');
+const { AndroidConfig, withAndroidManifest, withMainActivity } = require('expo/config-plugins');
 
 // Android only. Every build: Hisab appears in the share sheet for text, so a bank SMS can be shared into
 // the inbox. With { autoRead: true } (the "sms" build): the SMS permissions and a receiver that queues
@@ -34,7 +34,39 @@ function addSmsReceiver(application) {
   });
 }
 
+// React Native leaves getIntent() on the intent that first started the activity, and Expo drops a new
+// intent that arrives while the app is still loading (e.g. the screen is restored after its process was
+// killed). Keeping the latest intent lets a share or an hisab:// link be read once the app is ready:
+// Linking.getInitialURL() and the HisabSms module both look at getIntent().
+const INTENT_MARKER = '// Hisab: keep the latest intent';
+const KEEP_INTENT = `  ${INTENT_MARKER}
+  override fun onNewIntent(intent: Intent) {
+    setIntent(intent)
+    super.onNewIntent(intent)
+  }
+
+`;
+
+function keepLatestIntent(contents) {
+  if (contents.includes(INTENT_MARKER)) return contents;
+  if (!contents.includes('import android.content.Intent')) {
+    contents = contents.replace('import android.os.Bundle', 'import android.content.Intent\nimport android.os.Bundle');
+  }
+  // Insert before getMainComponentName and its doc comment.
+  const anchor = /\n( {2}\/\*\*(?:(?!\*\/)[\s\S])*\*\/\n)? {2}override fun getMainComponentName\(\)/;
+  const match = contents.match(anchor);
+  if (!match) throw new Error('with-android-sms: MainActivity.kt no longer contains getMainComponentName()');
+  return contents.replace(anchor, (found) => `\n${KEEP_INTENT}${found.slice(1)}`);
+}
+
 module.exports = function withAndroidSms(config, { autoRead = false } = {}) {
+  config = withMainActivity(config, (config) => {
+    if (config.modResults.language !== 'kt') {
+      throw new Error('with-android-sms: expected a Kotlin MainActivity');
+    }
+    config.modResults.contents = keepLatestIntent(config.modResults.contents);
+    return config;
+  });
   return withAndroidManifest(config, (config) => {
     const manifest = config.modResults;
     addShareTarget(AndroidConfig.Manifest.getMainActivityOrThrow(manifest));
