@@ -16,10 +16,31 @@ failures=0
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
+# The emulator's own apps sometimes stall (e.g. "Pixel Launcher isn't responding") and their dialog covers
+# Hisab. Taps the dialog's "Wait" button if it is on the screen saved in $1; returns 1 if there was none.
+dismiss_anr() {
+  grep -q "isn't responding" "$1" || return 1
+  local bounds
+  bounds=$(grep -o 'text="Wait"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' "$1" | grep -o '\[[0-9,]*\]\[[0-9,]*\]' | head -1)
+  if [ -n "$bounds" ]; then
+    read -r x1 y1 x2 y2 <<<"$(echo "$bounds" | tr -c '0-9' ' ')"
+    echo "(dismissing a system 'isn't responding' dialog)"
+    adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+  else
+    adb shell input keyevent KEYCODE_BACK
+  fi
+  sleep 3
+}
 # Saves the screen's view tree; the inbox shows each message's text, so markers can be searched for.
 dump() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  adb pull /sdcard/ui.xml "$OUT/$1.xml" >/dev/null 2>&1 || : > "$OUT/$1.xml"
+  local tries=0
+  while :; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    adb pull /sdcard/ui.xml "$OUT/$1.xml" >/dev/null 2>&1 || : > "$OUT/$1.xml"
+    tries=$((tries + 1))
+    [ "$tries" -lt 3 ] && dismiss_anr "$OUT/$1.xml" || break
+  done
+  shot "$1"
   # Print what's on screen too, since the artifact isn't always at hand.
   echo "--- screen text ($1):"
   grep -o 'text="[^"]\+"' "$OUT/$1.xml" | head -30 | sed 's/^/    /'
