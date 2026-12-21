@@ -1,4 +1,4 @@
-import { parseBankSms } from '@/lib/sms';
+import { looksLikeTransaction, parseBankSms } from '@/lib/sms';
 
 const accounts = [
   { id: 1, name: 'Cash', kind: 'cash' },
@@ -73,5 +73,34 @@ describe('parseBankSms', () => {
 
   it('handles Devanagari digits', () => {
     expect(parseBankSms('रु ५०० debited from your account', ctx)?.amount).toBe(50_000);
+  });
+
+  it('skips promotions that quote a price', () => {
+    const sms =
+      'HFL Alert: Congrats! You are eligible for 36-mo EMI on Galaxy S Series, starting at NPR 3273/mo. Enjoy exchange bonus up to NPR 10,000. Visit nearest store with this SMS.';
+    expect(parseBankSms(sms, ctx)).toBeNull();
+    expect(looksLikeTransaction(sms)).toBe(false);
+  });
+
+  it("charges the sending bank, not a bank named in the remarks", () => {
+    const withSiddhartha = [...accounts, { id: 5, name: 'Siddhartha Bank', kind: 'bank' }];
+    const sms =
+      'SBL_Alert: Dear RAM, AC 0###11112222, NPR 500.00 withdrawn on 17/12/2026 13:12:22 for NABIL /Ram Sharma/rent/ Siddhartha Bank';
+    expect(parseBankSms(sms, { receivedOn: '2026-12-17', accounts: withSiddhartha, sender: 'SBL_Alert' })).toMatchObject({
+      amount: 50_000,
+      type: 'expense',
+      accountId: 5,
+      date: '2026-12-17',
+    });
+  });
+
+  it('reads a Nabil deposit with the bank only in the prefix', () => {
+    const sms =
+      'NABIL_ALERT: Dear Customer, Your 024##11111 has been deposited by NPR 500.00 on 17/12/2026 13:12:44, Remarks: ACCOUNTFT:Ram S';
+    expect(parseBankSms(sms, { receivedOn: '2026-12-17', accounts, sender: '' })).toMatchObject({
+      amount: 50_000,
+      type: 'income',
+      accountId: 2,
+    });
   });
 });

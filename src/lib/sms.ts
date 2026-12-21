@@ -19,6 +19,8 @@ export type SmsTransaction = {
 };
 
 const NOT_A_TRANSACTION = /\b(otp|one[\s-]?time|password|pin code|verification code)\b/i;
+// Offers and ads quote prices ("EMI from NPR 3273/mo") without any money moving.
+const PROMOTION = /\b(congrat\w*|eligible|offers?|apply now|visit (?:our|the|nearest)|exchange bonus|limited time|hurry)\b/i;
 const ATM = /\b(atm|cash withdrawal|withdrawn at atm)\b/i;
 const DEBIT = /\b(debited|debit|dr\.?|withdrawn|withdrawal|paid|payment of|purchase|spent|sent|deducted|transferred to)\b/i;
 const CREDIT = /\b(credited|credit|cr\.?|deposited|deposit|received|refund(?:ed)?|transferred from)\b/i;
@@ -78,21 +80,71 @@ function findNote(text: string): string {
   return /^(your\s+)?a\/?c\b|^\W*x{2,}|^#/i.test(note) ? '' : note.slice(0, 60);
 }
 
+/** Short names banks put in the sender or at the start of the SMS, mapped to words of their full names. */
+const BANK_ALIASES: Record<string, string> = {
+  sbl: 'siddhartha',
+  nic: 'nic',
+  nicasia: 'nic',
+  nabil: 'nabil',
+  gbime: 'global',
+  gibl: 'global',
+  nmb: 'nmb',
+  sanima: 'sanima',
+  kbl: 'kumari',
+  pcbl: 'prime',
+  prabhu: 'prabhu',
+  nbl: 'nepal bank',
+  rbb: 'rastriya',
+  hbl: 'himalayan',
+  ebl: 'everest',
+  scb: 'standard',
+  mbl: 'machhapuchchhre',
+  lbbl: 'laxmi',
+  lsl: 'laxmi',
+  citizens: 'citizens',
+  ctz: 'citizens',
+  adbl: 'agricultural',
+  esewa: 'esewa',
+  khalti: 'khalti',
+};
+
+function nameWords(name: string): string[] {
+  return name
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((word) => word.length >= 3 && !['bank', 'ltd', 'limited', 'account'].includes(word));
+}
+
+function matchAccount(haystack: string, accounts: SmsAccount[]): SmsAccount | undefined {
+  const text = haystack.toLowerCase();
+  const tokens = text.split(/[^a-z]+/).filter(Boolean);
+  const expanded = `${text} ${tokens.map((t) => BANK_ALIASES[t] ?? BANK_ALIASES[t.replace(/alert$/, '')] ?? '').join(' ')}`;
+  return accounts.find((a) => nameWords(a.name).some((word) => expanded.includes(word)));
+}
+
+/**
+ * The account the SMS is about. The sender and the message's own prefix ("SBL_Alert:") name it; the rest
+ * of the text can name the other side of a transfer ("for NABIL /…"), so it only counts after them.
+ */
 function findAccount(text: string, sender: string, accounts: SmsAccount[]): number | null {
-  const haystack = `${sender} ${text}`.toLowerCase();
-  const named = accounts.find((a) =>
-    a.name
-      .toLowerCase()
-      .split(/\s+/)
-      .some((word) => word.length >= 3 && !['bank', 'ltd', 'limited', 'account'].includes(word) && haystack.includes(word))
-  );
+  const prefix = text.match(/^\s*([A-Za-z_\- ]{2,30}?)\s*:/)?.[1] ?? '';
+  const named =
+    matchAccount(`${sender} ${prefix}`, accounts) ??
+    matchAccount(text.slice(-40), accounts) ??
+    matchAccount(text, accounts);
   return named?.id ?? accounts.find((a) => a.kind === 'bank')?.id ?? null;
 }
 
-/** Cheap check for lists and counts: has an amount and isn't an OTP. */
+/** Money actually moved: a debit/credit word, no OTP or promotion wording. */
+function isTransactionText(text: string): boolean {
+  if (NOT_A_TRANSACTION.test(text) || PROMOTION.test(text)) return false;
+  return DEBIT.test(text) || CREDIT.test(text) || ATM.test(text);
+}
+
+/** Cheap check for lists and counts: reads as a completed transaction with an amount. */
 export function looksLikeTransaction(body: string): boolean {
   const text = toLatinDigits(body);
-  return !NOT_A_TRANSACTION.test(text) && findAmount(text) !== null;
+  return isTransactionText(text) && findAmount(text) !== null;
 }
 
 /**
@@ -104,7 +156,7 @@ export function parseBankSms(
   { sender = '', receivedOn, accounts }: { sender?: string; receivedOn: string; accounts: SmsAccount[] }
 ): SmsTransaction | null {
   const text = toLatinDigits(body);
-  if (NOT_A_TRANSACTION.test(text)) return null;
+  if (!isTransactionText(text)) return null;
   const amount = findAmount(text);
   if (amount === null) return null;
 
