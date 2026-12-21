@@ -3,13 +3,16 @@ name: Android APKs
 # Builds both Android variants as installable APKs:
 #   hisab-standard.apk  share-to-Hisab and automation links; no SMS permission
 #   hisab-sms.apk       also reads incoming bank SMS by itself
-# Run it from the Actions tab ("Run workflow"), or push a tag like v1.2.0 to also attach the APKs to a
-# GitHub release. Signing uses the ANDROID_KEYSTORE_* secrets when they're set (see README).
+# Run it from the Actions tab ("Run workflow"), or push a tag like v1.2.0 (or publish a release) to also
+# attach the APKs to a GitHub release. Signing uses the ANDROID_KEYSTORE_* secrets when they're set (see README).
 
 on:
   workflow_dispatch:
   push:
     tags: ['v*']
+  # A release made on github.com with a new tag; its APKs are attached once built.
+  release:
+    types: [published]
   pull_request:
     paths:
       - 'modules/**'
