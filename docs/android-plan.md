@@ -20,7 +20,7 @@ other APK over it, keeping its data. They can't be installed side by side.
 
 ## Phase 1 — Android identity and config ✅
 
-- `app.json` → `app.config.ts`, so the variant can change permissions, name and plugins at build time.
+- `app.config.ts` on top of `app.json`, so the variant can change permissions and plugins at build time.
 - `android.package`, `versionCode`, `softwareKeyboardLayoutMode: "resize"`, and the minimum permission set
   (no SMS permissions in `standard`; `blockedPermissions` strips anything a library adds).
 - iOS-only config plugins stay; they only touch iOS files and are no-ops on Android.
@@ -32,10 +32,9 @@ other APK over it, keeping its data. They can't be installed side by side.
 | `keyboardWillShow/Hide` never fire, so forms keep tab-bar padding under the keyboard | Listen to `keyboardDidShow/Hide` on Android |
 | `automaticallyAdjustKeyboardInsets` is iOS-only, so inputs hide behind the keyboard | Window resizes (`softwareKeyboardLayoutMode: resize`) |
 | Reminders go to an unnamed default channel | Create a named "Reminders" notification channel at startup |
-| `Fonts.mono` undefined on Android | Add `monospace` |
 | Shortcut setup text in Settings is iOS-only | Android shows its own SMS setup (share / automation / auto-read) |
 
-## Phase 3 — SMS on Android ✅ (needs a device test)
+## Phase 3 — SMS on Android ✅ (needs a test on a phone)
 
 A local Expo module, `modules/hisab-sms` (Kotlin), autolinked into the Android build:
 
@@ -53,13 +52,21 @@ A local Expo module, `modules/hisab-sms` (Kotlin), autolinked into the Android b
 Both permissions (`RECEIVE_SMS`, `READ_SMS`) are requested at runtime from Settings → SMS, with an
 explanation first. The receiver and permissions are added by a config plugin only when `APP_VARIANT=sms`.
 
-## Phase 4 — Builds ✅ (needs a signing key)
+## Phase 4 — Builds ✅ (needs a signing key and a first CI run)
 
 - `eas.json` with `standard` and `sms` APK profiles, for building with an Expo account.
 - `.github/workflows/android.yml`: on a tag or a manual run, GitHub builds both APKs
   (`expo prebuild` + Gradle) and attaches them to the run. It signs with the release key from repository
   secrets, or with a throwaway debug key if none is set.
 - `scripts/build-apk.sh` for local builds with Android Studio's SDK.
+- `plugins/with-release-signing.js` signs release builds with the key from `HISAB_KEYSTORE_*` environment
+  variables, falling back to the debug key.
+
+## Status
+
+Phases 1–4 are in the code. `expo prebuild` generates the expected manifest for both builds, and lint,
+type-check and unit tests pass. The Kotlin module and the APK build haven't been compiled yet, because the
+cloud session that wrote them has no Android SDK. The first GitHub Actions run is that check.
 
 ## Phase 5 — Testing and release (your part)
 

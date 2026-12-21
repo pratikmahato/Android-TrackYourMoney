@@ -1,0 +1,22 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "standard": {
+      "distribution": "internal",
+      "env": { "APP_VARIANT": "standard" },
+      "android": { "buildType": "apk" }
+    },
+    "sms": {
+      "distribution": "internal",
+      "env": { "APP_VARIANT": "sms" },
+      "android": { "buildType": "apk" }
+    },
+    "production": {
+      "env": { "APP_VARIANT": "standard" },
+      "android": { "buildType": "app-bundle" }
+    }
+  }
+}

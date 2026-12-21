@@ -4,7 +4,7 @@ A personal expense tracker built for Nepal. Record spending in Nepali or English
 Bikram Sambat calendar, and keep cards, loans and budgets in one place. Everything is stored on the
 phone — no account, no server.
 
-Built with [Expo](https://expo.dev) (SDK 57), Expo Router and SQLite. iOS first; Android also runs.
+Built with [Expo](https://expo.dev) (SDK 57), Expo Router and SQLite. Runs on iPhone and Android from one codebase.
 
 ## Features
 
@@ -17,8 +17,9 @@ Built with [Expo](https://expo.dev) (SDK 57), Expo Router and SQLite. iOS first;
   transfer, and a monthly reminder three days before the due date.
 - **Lend & borrow** — track money lent to or borrowed from people, with partial repayments and due dates.
 - **Budgets** per category for each BS month, with daily allowance and warnings.
-- **Bank SMS import** — an iOS Shortcut forwards bank SMS to the app; they wait in an inbox, pre-filled,
-  until you record or dismiss them. Optional daily reminder at a preset or custom time.
+- **Bank SMS import** — bank SMS wait in an inbox, pre-filled, until you record or dismiss them. On iPhone an
+  iOS Shortcut forwards them. On Android you can share an SMS to Hisab, and the `sms` build reads bank SMS
+  by itself and can import the last 30 days. Optional daily reminder at a preset or custom time.
 - **Transactions** — search across all history, filter by account, delete with undo.
 - **Categories** — add your own, remove ones you don't use, pin favourites to the front.
 - **Nepali and English**, BS or AD dates, Devanagari or Latin numerals, light/dark theme, and a
@@ -75,12 +76,69 @@ src/
   i18n/           English and Nepali strings, user preferences
   lib/            Pure logic: entry parser, SMS parser, dates (BS/AD), money, cards, loans, validation
   lib/__tests__/  Unit tests
+modules/
+  hisab-sms/      Android native module: share intake, SMS receiver and inbox reader (Kotlin)
+plugins/          Config plugins (iOS launch fixes; Android SMS and release signing)
 docs/
   design-system.md  Colors, typography and component rules all UI follows
+  android-plan.md   Android port: decisions, phases and device test checklist
 ```
 
 Amounts are stored as integer paisa. The database schema upgrades itself through numbered migrations in
 `src/db/migrations.ts`; never edit a shipped migration, append a new one.
+
+## Android
+
+There are two Android builds, chosen with `APP_VARIANT` (see `app.config.ts`):
+
+| Build | SMS | Use |
+|---|---|---|
+| `standard` | Share a bank SMS to Hisab, or have an automation app open the SMS link. No SMS permission. | Play Store-safe |
+| `sms` | Everything in `standard`, plus Hisab reads incoming bank SMS by itself (even when closed) and can import the last 30 days. | Install the APK directly |
+
+Both use the package `com.pratikmahato.hisab` and the same key, so installing one over the other keeps your
+data. Only messages with an amount (NPR, Rs, रु) are read, OTPs are skipped, and nothing leaves the phone.
+The native part is `modules/hisab-sms` (Kotlin); `plugins/with-android-sms.js` adds the SMS receiver and
+permissions to the `sms` build only.
+
+### Getting the APK
+
+- **GitHub Actions** (no setup on your computer): *Actions → Android APKs → Run workflow*. Download
+  `hisab-sms` or `hisab-standard` from the finished run. Pushing a tag such as `v1.2.0` also attaches both
+  APKs to a GitHub release.
+- **EAS**: `npx eas-cli@latest build --platform android --profile sms` (or `standard`).
+- **Locally** with Android Studio installed: `scripts/build-apk.sh sms`.
+
+On the phone, open the APK and allow *Install unknown apps* for your browser or file manager when asked.
+
+### Signing key (do this once, before sharing APKs)
+
+Android only installs an update that is signed with the same key as the installed app. Create one key and
+keep it safe. If it's lost, every phone has to uninstall Hisab, and lose its data, to get the next update.
+
+```bash
+keytool -genkeypair -v -keystore hisab-release.jks -alias hisab -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Then add four repository secrets under *Settings → Secrets and variables → Actions*:
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | output of `base64 -w0 hisab-release.jks` (macOS: `base64 -i hisab-release.jks`) |
+| `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
+| `ANDROID_KEY_ALIAS` | `hisab` |
+| `ANDROID_KEY_PASSWORD` | the key password |
+
+Without these secrets the workflow still builds, but signs with the debug key and says so in a warning.
+
+### Setting up SMS import (Android)
+
+Open **Settings → SMS import** in the app:
+
+- **`sms` build:** tap *Allow SMS access*. New bank SMS go straight to the inbox, with a notification.
+  *Import bank SMS from the last 30 days* picks up older ones, skipping any already imported.
+- **Either build:** in Messages, long-press a bank SMS → *Share* → *Hisab*. To do that automatically, have
+  MacroDroid or Tasker open `hisab://sms?text=<URL-encoded message>` when an SMS arrives.
 
 ## Building for the App Store
 

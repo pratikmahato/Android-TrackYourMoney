@@ -23,7 +23,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // Make sure no library slips SMS permissions into the standard build.
       blockedPermissions: [...(android.blockedPermissions ?? []), ...(variant === 'sms' ? [] : SMS_PERMISSIONS)],
     },
-    plugins: [...(config.plugins ?? []), ['./plugins/with-android-sms', { autoRead: variant === 'sms' }]],
+    plugins: [
+      ...(config.plugins ?? []),
+      ['./plugins/with-android-sms', { autoRead: variant === 'sms' }],
+      './plugins/with-release-signing',
+    ],
     extra: { ...config.extra, appVariant: variant },
   };
 };
