@@ -214,7 +214,8 @@ const en = {
   'add.insufficient': 'Not enough balance in {account}. Available: {amount}.',
   'add.addSenderAccount': 'Add {account}',
   'add.senderBalance': "You haven't added {account}. Add it and, once this is saved, its balance matches the SMS: {amount}.",
-  'add.senderNoBalance': "You haven't added {account}. This SMS has no balance, so it starts at 0.",
+  'add.senderNoBalance': "You haven't added {account}. This SMS doesn't show a balance, so type what {account} shows now, or leave it empty to start at 0.",
+  'add.senderBalanceNow': '{account} balance now (optional)',
 
   'type.expense': 'Expense',
   'type.income': 'Income',
@@ -288,6 +289,10 @@ const en = {
   'settings.categoryIcon': 'Icon',
   'settings.categoryExists': 'A category with this name already exists.',
   'settings.accountExists': 'An account with this name already exists.',
+  'settings.setBalance': 'Set balance',
+  'settings.setBalanceHint': "Correct this account's balance",
+  'settings.setBalanceLabel': "Type the balance {name} shows now. Your recorded transactions stay as they are.",
+  'settings.balanceNow': 'Balance now',
   'settings.erase': 'Erase all data',
   'settings.eraseTitle': 'Erase all data?',
   'settings.eraseBody':
@@ -579,7 +584,8 @@ const ne: Record<StringKey, string> = {
   'add.insufficient': '{account} मा पर्याप्त ब्यालेन्स छैन। उपलब्ध: {amount}।',
   'add.addSenderAccount': '{account} थप्नुहोस्',
   'add.senderBalance': '{account} थपिएको छैन। थपेर यो सेभ गरेपछि ब्यालेन्स SMS सँग मिल्छ: {amount}।',
-  'add.senderNoBalance': '{account} थपिएको छैन। यो SMS मा ब्यालेन्स छैन, त्यसैले ० बाट सुरु हुन्छ।',
+  'add.senderNoBalance': '{account} थपिएको छैन। यो SMS मा ब्यालेन्स छैन, त्यसैले {account} मा अहिले देखिएको ब्यालेन्स लेख्नुहोस्, वा खाली छोडे ० बाट सुरु हुन्छ।',
+  'add.senderBalanceNow': '{account} को अहिलेको ब्यालेन्स (ऐच्छिक)',
 
   'type.expense': 'खर्च',
   'type.income': 'आम्दानी',
@@ -652,6 +658,10 @@ const ne: Record<StringKey, string> = {
   'settings.categoryIcon': 'आइकन',
   'settings.categoryExists': 'यो नामको शीर्षक पहिले नै छ।',
   'settings.accountExists': 'यो नामको खाता पहिले नै छ।',
+  'settings.setBalance': 'ब्यालेन्स मिलाउनुहोस्',
+  'settings.setBalanceHint': 'यो खाताको ब्यालेन्स सच्याउनुहोस्',
+  'settings.setBalanceLabel': '{name} मा अहिले देखिएको ब्यालेन्स लेख्नुहोस्। रेकर्ड गरिएका कारोबार जस्ताको तस्तै रहन्छन्।',
+  'settings.balanceNow': 'अहिलेको ब्यालेन्स',
   'settings.erase': 'सबै डाटा मेटाउनुहोस्',
   'settings.eraseTitle': 'सबै डाटा मेटाउने?',
   'settings.eraseBody':

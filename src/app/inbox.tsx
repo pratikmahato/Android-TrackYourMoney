@@ -27,6 +27,7 @@ import {
   type InboxSms,
 } from '@/db/repo';
 import { useFocusData } from '@/hooks/use-focus-data';
+import { moveQueuedSms } from '@/lib/android-sms';
 import { useTheme } from '@/hooks/use-theme';
 import { usePrefs } from '@/i18n/prefs';
 import { toISODate } from '@/lib/dates';
@@ -113,6 +114,10 @@ export default function InboxScreen() {
     <Screen
       eyebrow={t('inbox.eyebrow')}
       title={t('inbox.title')}
+      onRefresh={async () => {
+        await moveQueuedSms(db);
+        await reload();
+      }}
       headerLeft={<IconButton icon="chevronLeft" label={t('add.close')} onPress={() => router.back()} />}
       headerRight={<TextButton label={t('inbox.paste')} onPress={paste} />}
       overlay={

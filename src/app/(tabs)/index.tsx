@@ -42,6 +42,7 @@ import {
 } from '@/db/repo';
 import { useSingleFlight } from '@/hooks/use-single-flight';
 import { useFocusData } from '@/hooks/use-focus-data';
+import { moveQueuedSms } from '@/lib/android-sms';
 import { useResetOnBlur } from '@/hooks/use-reset-on-blur';
 import { useTheme } from '@/hooks/use-theme';
 import { usePrefs } from '@/i18n/prefs';
@@ -219,6 +220,10 @@ export default function HomeScreen() {
   return (
     <Screen
       title={t('home.greeting')}
+      onRefresh={async () => {
+        await moveQueuedSms(db);
+        await reload();
+      }}
       headerRight={<IconButton icon="tray" label={t('sms.open')} onPress={() => router.push('/inbox')} />}
       overlay={
         <>

@@ -36,6 +36,7 @@ import {
   getSettings,
   listAccounts,
   listRecurring,
+  setAccountBalance,
   setAccountSavings,
   setCategoryRemoved,
   setSetting,
@@ -80,6 +81,9 @@ export default function SettingsScreen() {
   const [extras, reloadExtras] = useFocusData(loadExtras);
   const [runBackup, backingUp] = useSingleFlight();
   const [adding, setAdding] = useState(false);
+  // Correcting an account's balance: which account, and the balance typed so far.
+  const [balanceFor, setBalanceFor] = useState<number | null>(null);
+  const [balanceText, setBalanceText] = useState('');
   const [accountError, setAccountError] = useState<string | null>(null);
   const [runCreate, creating] = useSingleFlight();
   const [name, setName] = useState('');
@@ -259,6 +263,28 @@ export default function SettingsScreen() {
     );
   }
 
+  function editBalance(account: Account) {
+    haptic.select();
+    if (balanceFor === account.id) {
+      setBalanceFor(null);
+      return;
+    }
+    setBalanceFor(account.id);
+    setBalanceText(account.balance > 0 ? String(account.balance / 100) : '');
+  }
+
+  // A balance can be 0, which parseAmountInput (for transaction amounts) rejects.
+  const balanceAmount = /^0+(\.0*)?$/.test(toLatinDigits(balanceText).trim()) ? 0 : parseAmountInput(balanceText);
+
+  async function saveBalance() {
+    const amount = balanceAmount;
+    if (balanceFor === null || amount === null) return;
+    await setAccountBalance(db, balanceFor, amount);
+    haptic.success();
+    setBalanceFor(null);
+    reload();
+  }
+
   async function toggleSavings(account: Account) {
     haptic.select();
     await setAccountSavings(db, account.id, !account.is_savings);
@@ -354,7 +380,12 @@ export default function SettingsScreen() {
               <Icon id="chevronRight" size={14} color={theme.textSecondary} />
             </Pressable>
           ) : (
-          <View key={a.id} style={styles.accountRow}>
+          <View key={a.id}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint={t('settings.setBalanceHint')}
+            onPress={() => editBalance(a)}
+            style={({ pressed }) => [styles.accountRow, pressed && { opacity: 0.6 }]}>
             <IconTile icon={ACCOUNT_KIND_ICON[a.kind]} color={theme[ACCOUNT_KIND_COLOR[a.kind]]} />
             <View style={styles.flex}>
               <ThemedText type="bodyMedium">{a.name}</ThemedText>
@@ -371,6 +402,33 @@ export default function SettingsScreen() {
               color={a.is_savings ? theme.gold : theme.textSecondary}
               onPress={() => toggleSavings(a)}
             />
+          </Pressable>
+          {balanceFor === a.id && (
+            <View style={styles.balanceForm}>
+              <ThemedText type="label" themeColor="textSecondary">
+                {t('settings.setBalanceLabel').replace('{name}', a.name)}
+              </ThemedText>
+              <Input
+                value={balanceText}
+                onChangeText={(value) => setBalanceText(sanitizeAmountInput(value))}
+                placeholder={t('settings.balanceNow')}
+                accessibilityLabel={t('settings.balanceNow')}
+                keyboardType="decimal-pad"
+                autoFocus
+              />
+              <View style={styles.formActions}>
+                <TextButton label={t('settings.cancel')} color={theme.textSecondary} onPress={() => setBalanceFor(null)} />
+                <View style={styles.flex}>
+                  <Button
+                    label={t('settings.setBalance')}
+                    icon="checkmark"
+                    disabled={balanceAmount === null}
+                    onPress={saveBalance}
+                  />
+                </View>
+              </View>
+            </View>
+          )}
           </View>
           )
         )}
@@ -573,6 +631,7 @@ const styles = StyleSheet.create({
     paddingTop: Space.md,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  balanceForm: { gap: Space.md, paddingBottom: Space.md },
   addForm: { gap: Space.md, paddingTop: Space.lg, borderTopWidth: StyleSheet.hairlineWidth },
   formActions: { flexDirection: 'row', alignItems: 'center', gap: Space.md },
   privacy: { flexDirection: 'row', alignItems: 'center' },

@@ -153,6 +153,7 @@ export default function TransactionsScreen() {
   return (
     <Screen
       title={t('tab.transactions')}
+      onRefresh={reload}
       overlay={
         deleted ? (
           <UndoBar message={t('txn.deleted')} actionLabel={t('txn.undo')} onAction={undoDelete} />

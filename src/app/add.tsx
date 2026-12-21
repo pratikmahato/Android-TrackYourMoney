@@ -200,6 +200,8 @@ export default function AddTransactionSheet() {
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [repeat, setRepeat] = useState(false);
+  // The sending bank's balance now, typed by the user when its SMS doesn't say.
+  const [senderBalanceText, setSenderBalanceText] = useState('');
   const [runSave, saving] = useSingleFlight();
   const keyboardVisible = useKeyboardVisible();
 
@@ -305,9 +307,10 @@ export default function AddTransactionSheet() {
   // the SMS reports (before this transaction, so recording it lands on that balance).
   const suggestion = sms && !editing ? missingSenderAccount(sms.body, sms.sender, accounts) : null;
   const suggestedOpening = (() => {
-    if (!suggestion || suggestion.balanceAfter === null) return 0;
+    const balanceAfter = suggestion?.balanceAfter ?? parseAmountInput(senderBalanceText);
+    if (!suggestion || balanceAfter === null) return 0;
     const amount = parseAmountInput(form.amountText) ?? 0;
-    return form.type === 'income' ? suggestion.balanceAfter - amount : suggestion.balanceAfter + amount;
+    return form.type === 'income' ? balanceAfter - amount : balanceAfter + amount;
   })();
 
   async function addSuggestedAccount() {
@@ -327,6 +330,15 @@ export default function AddTransactionSheet() {
           ? t('add.senderNoBalance').replace('{account}', suggestion.name)
           : t('add.senderBalance').replace('{account}', suggestion.name).replace('{amount}', money(suggestion.balanceAfter))}
       </ThemedText>
+      {suggestion.balanceAfter === null && (
+        <Input
+          value={senderBalanceText}
+          onChangeText={(value) => setSenderBalanceText(sanitizeAmountInput(value))}
+          placeholder={t('add.senderBalanceNow').replace('{account}', suggestion.name)}
+          accessibilityLabel={t('add.senderBalanceNow').replace('{account}', suggestion.name)}
+          keyboardType="decimal-pad"
+        />
+      )}
       <Button
         label={t('add.addSenderAccount').replace('{account}', suggestion.name)}
         icon="plus"

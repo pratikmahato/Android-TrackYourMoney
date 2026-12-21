@@ -137,6 +137,16 @@ export async function accountSpending(
   return row?.total ?? 0;
 }
 
+/**
+ * Corrects an account to the balance the bank or wallet shows now, by moving its opening balance.
+ * Every recorded transaction stays as it is.
+ */
+export async function setAccountBalance(db: SQLiteDatabase, id: number, balance: number) {
+  const account = (await listAccounts(db)).find((a) => a.id === id);
+  if (!account) return;
+  await db.runAsync('UPDATE accounts SET opening_balance = opening_balance + ? WHERE id = ?', balance - account.balance, id);
+}
+
 export async function setAccountSavings(db: SQLiteDatabase, id: number, isSavings: boolean) {
   await db.runAsync('UPDATE accounts SET is_savings = ? WHERE id = ?', isSavings ? 1 : 0, id);
 }

@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Dimensions,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -81,6 +82,7 @@ export function Screen({
   headerLeft,
   headerRight,
   overlay,
+  onRefresh,
   children,
 }: {
   title: string;
@@ -88,10 +90,22 @@ export function Screen({
   headerLeft?: ReactNode;
   headerRight?: ReactNode;
   overlay?: ReactNode;
+  /** Pull down to refresh: shows the spinner until the returned promise settles. */
+  onRefresh?: () => unknown;
   children: ReactNode;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const [refreshing, setRefreshing] = useState(false);
+  async function refresh() {
+    if (!onRefresh) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  }
   const root = useRef<View>(null);
   const [extendsUnderTabBar, setExtendsUnderTabBar] = useState(true);
   const clearance = extendsUnderTabBar ? BottomTabInset + insets.bottom : 0;
@@ -114,7 +128,18 @@ export function Screen({
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           automaticallyAdjustKeyboardInsets
-          showsVerticalScrollIndicator={false}>
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={refresh}
+                tintColor={theme.brand}
+                colors={[theme.brand]}
+                progressBackgroundColor={theme.surface}
+              />
+            ) : undefined
+          }>
           <View style={styles.header}>
             {headerLeft}
             <View style={styles.flex}>
