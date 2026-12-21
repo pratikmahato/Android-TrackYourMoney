@@ -11,6 +11,7 @@ import { SQLiteProvider } from 'expo-sqlite';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
+import { AndroidSmsIntake } from '@/components/android-sms-intake';
 import { Colors } from '@/constants/theme';
 import { migrateDbIfNeeded } from '@/db/migrations';
 import { PrefsProvider } from '@/i18n/prefs';
@@ -79,6 +80,7 @@ export default function RootLayout() {
             <Stack.Screen name="loans/new" options={{ fullScreenGestureEnabled: true }} />
             <Stack.Screen name="add" options={{ fullScreenGestureEnabled: true }} />
           </Stack>
+          <AndroidSmsIntake />
         </ThemeProvider>
       </PrefsProvider>
     </SQLiteProvider>

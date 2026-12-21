@@ -29,6 +29,17 @@ Notifications.setNotificationHandler({
   }),
 });
 
+/** Android groups notifications into channels; every reminder goes into this one. */
+const REMINDER_CHANNEL = 'reminders';
+
+/** Creates the Android channel (a no-op elsewhere). Safe to call repeatedly. */
+async function ensureReminderChannel(t: (key: StringKey) => string) {
+  await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL, {
+    name: t('notifications.channel'),
+    importance: Notifications.AndroidImportance.DEFAULT,
+  }).catch(() => {});
+}
+
 /** Removes every scheduled reminder (SMS and card), e.g. after erasing all data. */
 export async function cancelAllReminders() {
   await Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
@@ -50,6 +61,7 @@ export async function syncInboxReminder(db: SQLiteDatabase, t: (key: StringKey) 
 }
 
 async function scheduleInboxReminder(db: SQLiteDatabase, t: (key: StringKey) => string) {
+  await ensureReminderChannel(t);
   const [settings, pending] = await Promise.all([getSettings(db), countPendingSms(db)]);
   await Notifications.cancelScheduledNotificationAsync(REMINDER_ID).catch(() => {});
   const time = settings[SMS_REMINDER_SETTING];
@@ -63,7 +75,7 @@ async function scheduleInboxReminder(db: SQLiteDatabase, t: (key: StringKey) => 
       body: t('inbox.reminderBody').replace('{count}', String(pending)),
       data: { url: '/inbox' },
     },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour, minute },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour, minute, channelId: REMINDER_CHANNEL },
   });
 }
 
@@ -76,6 +88,7 @@ export async function syncCardReminders(db: SQLiteDatabase, t: (key: StringKey) 
 }
 
 async function scheduleCardReminders(db: SQLiteDatabase, t: (key: StringKey) => string) {
+  await ensureReminderChannel(t);
   const accounts = await listAccounts(db);
   for (const card of accounts.filter((a) => a.kind === 'card')) {
     const id = `card-due-${card.id}`;
@@ -90,6 +103,7 @@ async function scheduleCardReminders(db: SQLiteDatabase, t: (key: StringKey) => 
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.MONTHLY,
+        channelId: REMINDER_CHANNEL,
         day: reminderDay(card.due_day),
         hour: 9,
         minute: 0,
@@ -129,6 +143,7 @@ async function scheduleRecurringReminders(
   t: (key: StringKey) => string,
   categoryName: (category: Category) => string
 ) {
+  await ensureReminderChannel(t);
   const categories = new Map((await listCategories(db, { includeRemoved: true })).map((c) => [c.id, c]));
   const label = (rule: RecurringRule) => recurringLabel(rule, categories, t, categoryName);
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
@@ -149,7 +164,7 @@ async function scheduleRecurringReminders(
         body: t('recurring.reminderBody'),
         data: { url: '/' },
       },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: REMINDER_CHANNEL },
     });
   }
 }

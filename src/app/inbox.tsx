@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import {
@@ -127,7 +127,7 @@ export default function InboxScreen() {
       {message && <Notice tone="info" message={message} />}
 
       {items && transactions.length === 0 && (
-        <EmptyState icon="tray" title={t('inbox.emptyTitle')} subtitle={t('inbox.emptySubtitle')} />
+        <EmptyState icon="tray" title={t('inbox.emptyTitle')} subtitle={t(Platform.OS === 'android' ? 'inbox.emptySubtitleAndroid' : 'inbox.emptySubtitle')} />
       )}
 
       {transactions.map(({ sms, parsed }) => {

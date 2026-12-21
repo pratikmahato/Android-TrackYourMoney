@@ -351,7 +351,7 @@ export async function addInboxSms(
   db: SQLiteDatabase,
   body: string,
   sender: string,
-  { skipIfPending = false }: { skipIfPending?: boolean } = {}
+  { skipIfPending = false, receivedAt }: { skipIfPending?: boolean; receivedAt?: string } = {}
 ): Promise<'added' | 'alreadyPending'> {
   const text = body.trim();
   if (skipIfPending) {
@@ -365,9 +365,25 @@ export async function addInboxSms(
     'INSERT INTO sms_inbox (body, sender, received_at) VALUES (?, ?, ?)',
     text,
     sender.trim(),
-    new Date().toISOString()
+    receivedAt ?? new Date().toISOString()
   );
   return 'added';
+}
+
+/** Which of these texts are already in the inbox, in any state (waiting, recorded or dismissed). */
+export async function knownInboxBodies(db: SQLiteDatabase, bodies: string[]): Promise<Set<string>> {
+  const known = new Set<string>();
+  const unique = [...new Set(bodies.map((b) => b.trim()))];
+  // SQLite limits bound parameters per statement, so look them up in batches.
+  for (let i = 0; i < unique.length; i += 200) {
+    const batch = unique.slice(i, i + 200);
+    const rows = await db.getAllAsync<{ body: string }>(
+      `SELECT DISTINCT body FROM sms_inbox WHERE body IN (${batch.map(() => '?').join(', ')})`,
+      ...batch
+    );
+    for (const row of rows) known.add(row.body);
+  }
+  return known;
 }
 
 export async function listPendingSms(db: SQLiteDatabase): Promise<InboxSms[]> {

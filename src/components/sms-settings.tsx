@@ -6,6 +6,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
+import { SmsAutoRead } from '@/components/sms-auto-read';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, Chip, ChipRow, Icon, Notice, SectionHeader } from '@/components/ui';
 import { Radius, Size, Space } from '@/constants/theme';
@@ -14,6 +15,7 @@ import { useFocusData } from '@/hooks/use-focus-data';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { usePrefs } from '@/i18n/prefs';
+import { autoReadAvailable } from '@/lib/android-sms';
 import { haptic } from '@/lib/haptics';
 import {
   ensureNotificationPermission,
@@ -22,7 +24,10 @@ import {
   syncInboxReminder,
 } from '@/lib/reminders';
 
-const STEPS = ['sms.step1', 'sms.step2', 'sms.step3', 'sms.step4', 'sms.step5'] as const;
+const IOS_STEPS = ['sms.step1', 'sms.step2', 'sms.step3', 'sms.step4', 'sms.step5'] as const;
+const ANDROID_STEPS = ['sms.androidStep1', 'sms.androidStep2'] as const;
+const isAndroid = Platform.OS === 'android';
+const STEPS = isAndroid ? ANDROID_STEPS : IOS_STEPS;
 
 function formatTime(time: string): string {
   const [hour, minute] = time.split(':').map(Number);
@@ -41,7 +46,7 @@ function dateToTime(date: Date): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-/** Settings section for the SMS inbox: reminder time and iOS Shortcut setup. */
+/** Settings section for the SMS inbox: reminder time, and how SMS reach the app on each platform. */
 export function SmsSettings() {
   const db = useSQLiteContext();
   const theme = useTheme();
@@ -140,7 +145,9 @@ export function SmsSettings() {
             onDismiss={() => setPicking(false)}
           />
         )}
-        {denied && <Notice tone="warning" message={t('sms.permission')} />}
+        {denied && <Notice tone="warning" message={t(isAndroid ? 'sms.permissionAndroid' : 'sms.permission')} />}
+
+        {autoReadAvailable() && <SmsAutoRead />}
 
         <Pressable
           accessibilityRole="button"
@@ -164,7 +171,7 @@ export function SmsSettings() {
           }}
           style={({ pressed }) => [styles.setupRow, { borderTopColor: theme.border }, pressed && { opacity: 0.6 }]}>
           <ThemedText type="bodyMedium" style={[styles.flex, { color: theme.brand }]}>
-            {t('sms.setup')}
+            {t(isAndroid ? 'sms.setupAndroid' : 'sms.setup')}
           </ThemedText>
           <Icon id={showSetup ? 'chevronLeft' : 'chevronRight'} size={14} color={theme.textSecondary} />
         </Pressable>
