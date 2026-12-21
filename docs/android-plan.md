@@ -64,9 +64,17 @@ explanation first. The receiver and permissions are added by a config plugin onl
 
 ## Status
 
-Phases 1–4 are in the code. `expo prebuild` generates the expected manifest for both builds, and lint,
-type-check and unit tests pass. The Kotlin module and the APK build haven't been compiled yet, because the
-cloud session that wrote them has no Android SDK. The first GitHub Actions run is that check.
+Phases 1–4 are done. GitHub Actions builds both APKs, and an emulator test (`scripts/android-smoke.sh`,
+the `smoke` job) runs the `sms` build on Android 14 and checks that:
+
+- the app launches and stays up;
+- a bank SMS reaches the inbox with a notification, both while the app is open and after its process was
+  killed;
+- OTP messages are ignored;
+- text shared to Hisab lands in the inbox.
+
+The emulator test found and fixed two bugs: the inbox showed a stale list when opened from the
+notification, and shares or `hisab://` links that arrived while the app was loading were lost.
 
 ## Phase 5 — Testing and release (your part)
 
