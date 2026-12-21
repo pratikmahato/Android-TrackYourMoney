@@ -108,7 +108,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "Android APKs for $GITHUB_REF_NAME"
+          # Tags with a hyphen (v1.2.0-android.1) are test builds, published as pre-releases.
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" $prerelease \
+            --title "Hisab $GITHUB_REF_NAME" \
+            --notes "Android APKs. Install hisab-sms.apk to have Hisab read bank SMS by itself, or hisab-standard.apk for share-only SMS import."
           gh release upload "$GITHUB_REF_NAME" "dist/hisab-${APP_VARIANT}.apk" --clobber
 
   # Runs the sms build on an Android emulator: launch, bank SMS (app open and closed), OTP filtering and
