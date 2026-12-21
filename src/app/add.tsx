@@ -23,6 +23,7 @@ import {
 } from '@/components/ui';
 import { Radius, ScreenPadding, Space, Type } from '@/constants/theme';
 import {
+  addAccount,
   addRecurring,
   addTransaction,
   deleteTransaction,
@@ -53,7 +54,7 @@ import { formatAmount, parseAmountInput, sanitizeAmountInput } from '@/lib/money
 import { parseEntry } from '@/lib/parser';
 import { ensureNotificationPermission, syncInboxReminder, syncRecurringReminders } from '@/lib/reminders';
 import { dayOfMonth, nextOccurrence } from '@/lib/recurring';
-import { parseBankSms } from '@/lib/sms';
+import { missingSenderAccount, parseBankSms } from '@/lib/sms';
 import { txnErrorMessage } from '@/lib/txn-error-message';
 import { validateTransaction, withoutTransaction } from '@/lib/validation';
 
@@ -252,10 +253,13 @@ export default function AddTransactionSheet() {
     // Balances can change between opening the sheet and saving, so re-read them. When
     // editing, check against the balances as they were before this transaction.
     const current = await listAccounts(db);
-    const invalid = validateTransaction(
+    const checked = validateTransaction(
       { ...form, amount },
       editing ? withoutTransaction(current, editing) : current
     );
+    // The bank's SMS says the money already moved, so a balance Hisab thinks is too low doesn't block it.
+    const invalid =
+      sms && !editing && (checked?.code === 'insufficient' || checked?.code === 'overLimit') ? null : checked;
     if (invalid || amount === null || form.accountId === null) {
       haptic.warn();
       setError(invalid ? txnErrorMessage(invalid, t, money) : t('add.noAmount'));
@@ -296,6 +300,41 @@ export default function AddTransactionSheet() {
     haptic.success();
     router.back();
   }
+
+  // An SMS from a bank or wallet the user hasn't added yet: offer to add it, starting from the balance
+  // the SMS reports (before this transaction, so recording it lands on that balance).
+  const suggestion = sms && !editing ? missingSenderAccount(sms.body, sms.sender, accounts) : null;
+  const suggestedOpening = (() => {
+    if (!suggestion || suggestion.balanceAfter === null) return 0;
+    const amount = parseAmountInput(form.amountText) ?? 0;
+    return form.type === 'income' ? suggestion.balanceAfter - amount : suggestion.balanceAfter + amount;
+  })();
+
+  async function addSuggestedAccount() {
+    if (!suggestion) return;
+    haptic.select();
+    const id = await addAccount(db, suggestion.name, suggestion.kind, suggestedOpening);
+    const fresh = await listAccounts(db);
+    setLists((l) => (l ? { ...l, accounts: fresh } : l));
+    update({ accountId: id });
+    haptic.success();
+  }
+
+  const suggestionBlock = suggestion && (
+    <View style={styles.suggestion}>
+      <ThemedText type="label" themeColor="textSecondary">
+        {suggestion.balanceAfter === null
+          ? t('add.senderNoBalance').replace('{account}', suggestion.name)
+          : t('add.senderBalance').replace('{account}', suggestion.name).replace('{amount}', money(suggestion.balanceAfter))}
+      </ThemedText>
+      <Button
+        label={t('add.addSenderAccount').replace('{account}', suggestion.name)}
+        icon="plus"
+        variant="secondary"
+        onPress={addSuggestedAccount}
+      />
+    </View>
+  );
 
   function confirmDelete() {
     if (!editing) return;
@@ -451,6 +490,7 @@ export default function AddTransactionSheet() {
         <>
           <SectionHeader title={t('add.from')} />
           {accountChips(accounts, form.accountId, (accountId) => update({ accountId }))}
+          {suggestionBlock}
           <SectionHeader title={t('add.to')} />
           {accountChips(accounts, form.toAccountId, (toAccountId) => update({ toAccountId }))}
         </>
@@ -458,6 +498,7 @@ export default function AddTransactionSheet() {
         <>
           <SectionHeader title={form.type === 'income' ? t('add.receivedIn') : t('add.paidFrom')} />
           {accountChips(accounts, form.accountId, (accountId) => update({ accountId }))}
+          {suggestionBlock}
         </>
       )}
 
@@ -490,6 +531,7 @@ export default function AddTransactionSheet() {
 }
 
 const styles = StyleSheet.create({
+  suggestion: { gap: Space.sm },
   flex: { flex: 1 },
   container: {
     paddingHorizontal: ScreenPadding,

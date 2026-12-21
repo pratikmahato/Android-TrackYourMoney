@@ -1,4 +1,4 @@
-import { looksLikeTransaction, parseBankSms } from '@/lib/sms';
+import { looksLikeTransaction, missingSenderAccount, parseBankSms, smsBalance } from '@/lib/sms';
 
 const accounts = [
   { id: 1, name: 'Cash', kind: 'cash' },
@@ -102,5 +102,32 @@ describe('parseBankSms', () => {
       type: 'income',
       accountId: 2,
     });
+  });
+});
+
+describe('smsBalance', () => {
+  it('reads the balance in its common forms', () => {
+    expect(smsBalance('NPR 500 debited. Avl Bal: NPR 25,300.50')).toBe(2_530_050);
+    expect(smsBalance('Bal NPR 20,000.00 as of today')).toBe(2_000_000);
+    expect(smsBalance('Your balance is Rs. 1,200')).toBe(120_000);
+    expect(smsBalance('NPR 500.00 withdrawn on 17/12/2026')).toBeNull();
+  });
+});
+
+describe('missingSenderAccount', () => {
+  const sms = 'SBL_Alert: Dear RAM, NPR 500.00 withdrawn on 17/12/2026 for NABIL /Ram/. Bal NPR 9,500.00';
+
+  it('suggests the sending bank with its balance when there is no account for it', () => {
+    expect(missingSenderAccount(sms, '', accounts)).toEqual({ name: 'Siddhartha Bank', kind: 'bank', balanceAfter: 950_000 });
+  });
+
+  it('suggests nothing once the account exists, or for unknown senders', () => {
+    const withSiddhartha = [...accounts, { id: 5, name: 'Siddhartha', kind: 'bank' }];
+    expect(missingSenderAccount(sms, '', withSiddhartha)).toBeNull();
+    expect(missingSenderAccount('HFL Alert: NPR 500 paid', '', accounts)).toBeNull();
+  });
+
+  it('recognises the sender address too', () => {
+    expect(missingSenderAccount('NPR 200 paid to merchant', 'KHALTI', accounts)).toMatchObject({ name: 'Khalti', kind: 'wallet' });
   });
 });

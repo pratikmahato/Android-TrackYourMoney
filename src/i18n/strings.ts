@@ -212,6 +212,9 @@ const en = {
   'add.sameAccount': 'Pick two different accounts for a transfer.',
   'add.needTwoAccounts': 'Add another account in Settings to make transfers.',
   'add.insufficient': 'Not enough balance in {account}. Available: {amount}.',
+  'add.addSenderAccount': 'Add {account}',
+  'add.senderBalance': "You haven't added {account}. Add it and, once this is saved, its balance matches the SMS: {amount}.",
+  'add.senderNoBalance': "You haven't added {account}. This SMS has no balance, so it starts at 0.",
 
   'type.expense': 'Expense',
   'type.income': 'Income',
@@ -574,6 +577,9 @@ const ne: Record<StringKey, string> = {
   'add.sameAccount': 'ट्रान्सफरका लागि दुई फरक खाता छान्नुहोस्।',
   'add.needTwoAccounts': 'ट्रान्सफर गर्न सेटिङमा अर्को खाता थप्नुहोस्।',
   'add.insufficient': '{account} मा पर्याप्त ब्यालेन्स छैन। उपलब्ध: {amount}।',
+  'add.addSenderAccount': '{account} थप्नुहोस्',
+  'add.senderBalance': '{account} थपिएको छैन। थपेर यो सेभ गरेपछि ब्यालेन्स SMS सँग मिल्छ: {amount}।',
+  'add.senderNoBalance': '{account} थपिएको छैन। यो SMS मा ब्यालेन्स छैन, त्यसैले ० बाट सुरु हुन्छ।',
 
   'type.expense': 'खर्च',
   'type.income': 'आम्दानी',

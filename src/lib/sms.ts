@@ -80,33 +80,54 @@ function findNote(text: string): string {
   return /^(your\s+)?a\/?c\b|^\W*x{2,}|^#/i.test(note) ? '' : note.slice(0, 60);
 }
 
-/** Short names banks put in the sender or at the start of the SMS, mapped to words of their full names. */
-const BANK_ALIASES: Record<string, string> = {
-  sbl: 'siddhartha',
-  nic: 'nic',
-  nicasia: 'nic',
-  nabil: 'nabil',
-  gbime: 'global',
-  gibl: 'global',
-  nmb: 'nmb',
-  sanima: 'sanima',
-  kbl: 'kumari',
-  pcbl: 'prime',
-  prabhu: 'prabhu',
-  nbl: 'nepal bank',
-  rbb: 'rastriya',
-  hbl: 'himalayan',
-  ebl: 'everest',
-  scb: 'standard',
-  mbl: 'machhapuchchhre',
-  lbbl: 'laxmi',
-  lsl: 'laxmi',
-  citizens: 'citizens',
-  ctz: 'citizens',
-  adbl: 'agricultural',
-  esewa: 'esewa',
-  khalti: 'khalti',
-};
+type KnownSender = { codes: string[]; name: string; kind: 'bank' | 'wallet'; match: string };
+
+/**
+ * Banks and wallets by the short codes they use as the SMS sender or prefix ("SBL_Alert:"). `match` is a
+ * word that appears in the user's own account name for it; `name` is offered for a new account.
+ */
+const KNOWN_SENDERS: KnownSender[] = [
+  { codes: ['sbl'], name: 'Siddhartha Bank', kind: 'bank', match: 'siddhartha' },
+  { codes: ['nabil'], name: 'Nabil Bank', kind: 'bank', match: 'nabil' },
+  { codes: ['nic', 'nicasia'], name: 'NIC Asia Bank', kind: 'bank', match: 'nic' },
+  { codes: ['gbime', 'gibl'], name: 'Global IME Bank', kind: 'bank', match: 'global' },
+  { codes: ['nmb'], name: 'NMB Bank', kind: 'bank', match: 'nmb' },
+  { codes: ['sanima'], name: 'Sanima Bank', kind: 'bank', match: 'sanima' },
+  { codes: ['kbl', 'kumari'], name: 'Kumari Bank', kind: 'bank', match: 'kumari' },
+  { codes: ['pcbl', 'prime'], name: 'Prime Commercial Bank', kind: 'bank', match: 'prime' },
+  { codes: ['prabhu'], name: 'Prabhu Bank', kind: 'bank', match: 'prabhu' },
+  { codes: ['nbl'], name: 'Nepal Bank', kind: 'bank', match: 'nepal bank' },
+  { codes: ['rbb', 'rbbl'], name: 'Rastriya Banijya Bank', kind: 'bank', match: 'rastriya' },
+  { codes: ['hbl'], name: 'Himalayan Bank', kind: 'bank', match: 'himalayan' },
+  { codes: ['ebl'], name: 'Everest Bank', kind: 'bank', match: 'everest' },
+  { codes: ['scb', 'scbnl'], name: 'Standard Chartered', kind: 'bank', match: 'standard' },
+  { codes: ['mbl'], name: 'Machhapuchchhre Bank', kind: 'bank', match: 'machhapuchchhre' },
+  { codes: ['lsl', 'laxmi'], name: 'Laxmi Sunrise Bank', kind: 'bank', match: 'laxmi' },
+  { codes: ['ctz', 'citizens'], name: 'Citizens Bank', kind: 'bank', match: 'citizens' },
+  { codes: ['adbl'], name: 'Agricultural Development Bank', kind: 'bank', match: 'agricultural' },
+  { codes: ['esewa'], name: 'eSewa', kind: 'wallet', match: 'esewa' },
+  { codes: ['khalti'], name: 'Khalti', kind: 'wallet', match: 'khalti' },
+];
+
+function tokensOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean)
+    .map((t) => t.replace(/alerts?$/, ''))
+    .filter(Boolean);
+}
+
+function knownSenderIn(text: string): KnownSender | undefined {
+  const tokens = tokensOf(text);
+  return KNOWN_SENDERS.find((k) => k.codes.some((code) => tokens.includes(code)));
+}
+
+/** The sender plus the message's own "SBL_Alert:"-style prefix: who the SMS is from. */
+function senderText(text: string, sender: string): string {
+  const prefix = text.match(/^\s*([A-Za-z_\- ]{2,30}?)\s*:/)?.[1] ?? '';
+  return `${sender} ${prefix}`;
+}
 
 function nameWords(name: string): string[] {
   return name
@@ -117,8 +138,10 @@ function nameWords(name: string): string[] {
 
 function matchAccount(haystack: string, accounts: SmsAccount[]): SmsAccount | undefined {
   const text = haystack.toLowerCase();
-  const tokens = text.split(/[^a-z]+/).filter(Boolean);
-  const expanded = `${text} ${tokens.map((t) => BANK_ALIASES[t] ?? BANK_ALIASES[t.replace(/alert$/, '')] ?? '').join(' ')}`;
+  const known = tokensOf(text)
+    .map((t) => KNOWN_SENDERS.find((k) => k.codes.includes(t))?.match ?? '')
+    .join(' ');
+  const expanded = `${text} ${known}`;
   return accounts.find((a) => nameWords(a.name).some((word) => expanded.includes(word)));
 }
 
@@ -127,12 +150,38 @@ function matchAccount(haystack: string, accounts: SmsAccount[]): SmsAccount | un
  * of the text can name the other side of a transfer ("for NABIL /…"), so it only counts after them.
  */
 function findAccount(text: string, sender: string, accounts: SmsAccount[]): number | null {
-  const prefix = text.match(/^\s*([A-Za-z_\- ]{2,30}?)\s*:/)?.[1] ?? '';
   const named =
-    matchAccount(`${sender} ${prefix}`, accounts) ??
+    matchAccount(senderText(text, sender), accounts) ??
     matchAccount(text.slice(-40), accounts) ??
     matchAccount(text, accounts);
   return named?.id ?? accounts.find((a) => a.kind === 'bank')?.id ?? null;
+}
+
+export type AccountSuggestion = {
+  name: string;
+  kind: 'bank' | 'wallet';
+  /** The balance the SMS reports after this transaction, in paisa, if it gives one. */
+  balanceAfter: number | null;
+};
+
+const BALANCE = /\b(?:avl\.?|available|avail\.?)?\s*bal(?:ance)?\.?\s*(?:is|:|-)?\s*(?:npr|rs|inr|रु|रू)\.?\s*:?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i;
+
+/** The account balance an SMS reports ("Bal NPR 20,000.00"), in paisa. */
+export function smsBalance(body: string): number | null {
+  const m = toLatinDigits(body).match(BALANCE);
+  return m ? toPaisa(Number(m[1].replace(/,/g, ''))) : null;
+}
+
+/**
+ * The bank or wallet that sent this SMS, when the user has no account for it yet, so recording can offer
+ * to add one. Null when the sender isn't recognised or already has an account.
+ */
+export function missingSenderAccount(body: string, sender: string, accounts: SmsAccount[]): AccountSuggestion | null {
+  const text = toLatinDigits(body);
+  const known = knownSenderIn(senderText(text, sender));
+  if (!known) return null;
+  const has = accounts.some((a) => a.name.toLowerCase().includes(known.match));
+  return has ? null : { name: known.name, kind: known.kind, balanceAfter: smsBalance(text) };
 }
 
 /** Money actually moved: a debit/credit word, no OTP or promotion wording. */
