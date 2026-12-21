@@ -122,6 +122,13 @@ jobs:
       EXPO_NO_TELEMETRY: 1
       CI: 1
     steps:
+      # The build and the emulator image don't both fit in the runner's free disk otherwise.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /usr/local/lib/node_modules /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h /
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -146,6 +153,12 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
 
+      - name: Keep the APK, drop the build output
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/hisab-smoke.apk"
+          rm -rf android/app/build android/app/.cxx android/build node_modules
+          df -h /
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -160,7 +173,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash scripts/android-smoke.sh android/app/build/outputs/apk/release/app-release.apk smoke-output
+          script: bash scripts/android-smoke.sh "$RUNNER_TEMP/hisab-smoke.apk" smoke-output
 
       - uses: actions/upload-artifact@v4
         if: always()
