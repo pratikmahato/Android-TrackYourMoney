@@ -69,8 +69,9 @@ dump 3-inbox-after-kill
 if grep -q "SMOKECLOSED" "$OUT/3-inbox-after-kill.xml"; then pass "SMS received while closed is in the inbox"; else fail "SMS received while closed is missing"; fi
 
 # 4. Text shared to Hisab
-adb shell am start -W -a android.intent.action.SEND -t text/plain \
-  --es android.intent.extra.TEXT "NPR 250.00 paid to Khalti merchant SMOKESHARE" -n "$PKG/.MainActivity" >/dev/null
+# adb shell joins its arguments into one command line for the phone's shell, so quote the text inside it.
+adb shell "am start -W -a android.intent.action.SEND -t text/plain \
+  --es android.intent.extra.TEXT 'NPR 250.00 paid to Khalti merchant SMOKESHARE' -n $PKG/.MainActivity"
 sleep 10
 shot 4-shared
 dump 4-shared
@@ -83,8 +84,13 @@ shot 5-settings
 
 adb logcat -d > "$OUT/logcat.txt"
 echo "--- app log:"
-grep -E "HisabSms|ReactNativeJS|AndroidRuntime" "$OUT/logcat.txt" | tail -60 | sed 's/^/    /'
-if grep -q "FATAL EXCEPTION" "$OUT/logcat.txt"; then fail "a crash is in the log"; else pass "no crash in the log"; fi
+grep -E "HisabSms|ReactNativeJS|Process: $PKG" "$OUT/logcat.txt" | tail -60 | sed 's/^/    /'
+# Other apps on the emulator image (e.g. Gmail) sometimes crash on their own; only Hisab's crashes count.
+if grep -A1 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q "Process: $PKG"; then
+  fail "Hisab crashed (see the log)"
+else
+  pass "no Hisab crash in the log"
+fi
 if running; then pass "app still running at the end"; else fail "app stopped by the end"; fi
 
 echo "$failures check(s) failed"
