@@ -20,6 +20,9 @@ shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 dump() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   adb pull /sdcard/ui.xml "$OUT/$1.xml" >/dev/null 2>&1 || : > "$OUT/$1.xml"
+  # Print what's on screen too, since the artifact isn't always at hand.
+  echo "--- screen text ($1):"
+  grep -o 'text="[^"]\+"' "$OUT/$1.xml" | head -30 | sed 's/^/    /'
 }
 running() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
 open_inbox() {
@@ -79,6 +82,8 @@ sleep 6
 shot 5-settings
 
 adb logcat -d > "$OUT/logcat.txt"
+echo "--- app log:"
+grep -E "HisabSms|ReactNativeJS|AndroidRuntime" "$OUT/logcat.txt" | tail -60 | sed 's/^/    /'
 if grep -q "FATAL EXCEPTION" "$OUT/logcat.txt"; then fail "a crash is in the log"; else pass "no crash in the log"; fi
 if running; then pass "app still running at the end"; else fail "app stopped by the end"; fi
 

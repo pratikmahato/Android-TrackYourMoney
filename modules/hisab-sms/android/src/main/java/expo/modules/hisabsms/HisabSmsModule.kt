@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Telephony
+import android.util.Log
 import androidx.core.content.ContextCompat
 import expo.modules.interfaces.permissions.Permissions
 import expo.modules.kotlin.Promise
@@ -14,6 +15,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 
 private const val SHARED_TEXT_EVENT = "onSharedText"
 private const val SMS_QUEUED_EVENT = "onSmsQueued"
+private const val TAG = "HisabSms"
 
 class HisabSmsModule : Module() {
   private val context: Context
@@ -94,6 +96,7 @@ class HisabSmsModule : Module() {
 
   private fun takeSharedText(intent: Intent, emit: Boolean) {
     if (intent.action != Intent.ACTION_SEND || intent.type?.startsWith("text/") != true) return
+    Log.i(TAG, "Shared text received (emit=$emit)")
     val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
     // Clear the intent so the same share isn't read again when the app returns to the foreground.
     intent.action = null

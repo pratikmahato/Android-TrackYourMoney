@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Telephony
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
@@ -29,6 +30,7 @@ class SmsReceiver : BroadcastReceiver() {
       SmsQueue.add(context, body, sender, messages.first().timestampMillis)
       queued++
     }
+    Log.i("HisabSms", "SMS received: ${bySender.size} message(s), $queued queued")
     if (queued == 0) return
     SmsQueue.onQueued?.invoke()
     notify(context, queued)

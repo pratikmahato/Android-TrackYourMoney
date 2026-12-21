@@ -8,6 +8,7 @@ import { Size, Space } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { usePrefs } from '@/i18n/prefs';
 import { HisabSms, importRecentSms } from '@/lib/android-sms';
+import { notifyDataChanged } from '@/lib/data-events';
 import { haptic } from '@/lib/haptics';
 import { syncInboxReminder } from '@/lib/reminders';
 
@@ -38,6 +39,7 @@ export function SmsAutoRead() {
       const added = await importRecentSms(db, 30);
       setImported(added);
       if (added > 0) {
+        notifyDataChanged();
         haptic.success();
         await syncInboxReminder(db, t);
       }
