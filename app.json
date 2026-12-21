@@ -14,6 +14,7 @@
       "buildNumber": "3"
     },
     "android": {
+      "package": "com.pratikmahato.hisab",
       "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#176B50",
@@ -21,7 +22,18 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "output": "server",
@@ -41,6 +53,13 @@
         }
       ],
       "expo-sqlite",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#176B50"
+        }
+      ],
       "expo-localization",
       "@react-native-community/datetimepicker",
       "./plugins/without-push-entitlement",

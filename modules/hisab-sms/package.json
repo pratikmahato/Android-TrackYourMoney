@@ -1,0 +1,7 @@
+{
+  "name": "hisab-sms",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Android-only: receives shared text and, in the sms build, reads bank SMS into Hisab's inbox.",
+  "main": "src/index.ts"
+}
