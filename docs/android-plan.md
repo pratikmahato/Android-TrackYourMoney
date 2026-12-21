@@ -76,6 +76,27 @@ the `smoke` job) runs the `sms` build on Android 14 and checks that:
 The emulator test found and fixed two bugs: the inbox showed a stale list when opened from the
 notification, and shares or `hisab://` links that arrived while the app was loading were lost.
 
+## Phone testing so far
+
+Test builds are published as GitHub pre-releases (`v1.1.1-android.N`), each with `hisab-sms.apk` and
+`hisab-standard.apk`. Install a newer one over the old one: they share a signing key, so data stays.
+
+What testing on a phone found, and what changed:
+
+- **android.2** — On Android 13+, SMS access for a sideloaded app is blocked until *App info → ⋮ → Allow
+  restricted settings*. Settings → SMS now explains this and opens App info. Importing the last 30 days
+  then worked (42 SMS).
+- **android.3** — Promotional bank SMS ("congratulations… eligible… apply now") were read as expenses:
+  they are now skipped. The account was picked from a bank named in the remarks ("…for NABIL") instead of
+  the sender: the sender (SBL, NABIL, NICASIA, eSewa…) now wins. Recording an SMS failed with "Not enough
+  balance": SMS transactions skip that check, since the bank already made the payment, and Hisab offers to
+  add the sending bank if it's missing, starting from the balance the SMS shows.
+- **android.4** — Pull down to refresh on Home, Activity and the inbox. Tap an account in Settings to
+  set the balance it shows now. When an SMS shows no balance, adding its bank asks for the balance
+  instead of starting at 0 (which had made an account negative).
+
+Activity shows one month at a time: an SMS from last month is recorded under that month.
+
 ## Phase 5 — Testing and release (your part)
 
 1. Add the signing secrets (see the README), run the workflow, and install the `sms` APK.
