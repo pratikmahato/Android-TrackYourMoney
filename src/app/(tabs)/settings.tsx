@@ -8,6 +8,7 @@ import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
+import { confirmOwner, hasScreenLock } from '@/components/app-lock';
 import { CategoryManager } from '@/components/category-manager';
 import { SmsSettings } from '@/components/sms-settings';
 import { ThemedText } from '@/components/themed-text';
@@ -76,7 +77,7 @@ async function loadExtras(db: SQLiteDatabase) {
 export default function SettingsScreen() {
   const db = useSQLiteContext();
   const theme = useTheme();
-  const { t, money, num, date, lang, calendar, numerals, theme: themeMode, setPref, categoryName } = usePrefs();
+  const { t, money, num, date, lang, calendar, numerals, theme: themeMode, appLock, setPref, categoryName } = usePrefs();
   const [accounts, reload] = useFocusData(listAccounts);
   const [extras, reloadExtras] = useFocusData(loadExtras);
   const [runBackup, backingUp] = useSingleFlight();
@@ -285,6 +286,19 @@ export default function SettingsScreen() {
     reload();
   }
 
+  // Turning App lock on or off asks for the fingerprint, face or PIN first, so someone else can't
+  // switch it off, and so it's never turned on for a phone that can't unlock it.
+  async function changeAppLock(value: 'on' | 'off') {
+    if (value === appLock) return;
+    if (value === 'on' && !(await hasScreenLock())) {
+      Alert.alert(t('settings.appLock'), t('lock.noScreenLock'));
+      return;
+    }
+    if (!(await confirmOwner(t('lock.confirm'), t('add.cancel')))) return;
+    haptic.success();
+    setPref('appLock', value);
+  }
+
   async function toggleSavings(account: Account) {
     haptic.select();
     await setAccountSavings(db, account.id, !account.is_savings);
@@ -348,6 +362,17 @@ export default function SettingsScreen() {
             ]}
             value={numerals}
             onChange={(v) => setPref('numerals', v)}
+          />
+        </PreferenceRow>
+        <PreferenceRow icon="lock" label={t('settings.appLock')} hint={t('settings.appLockHint')}>
+          <Segmented
+            accessibilityLabel={t('settings.appLock')}
+            options={[
+              { value: 'off', label: t('settings.appLockOff') },
+              { value: 'on', label: t('settings.appLockOn') },
+            ]}
+            value={appLock}
+            onChange={changeAppLock}
           />
         </PreferenceRow>
       </Card>

@@ -65,7 +65,13 @@
       "./plugins/without-push-entitlement",
       "./plugins/with-scene-lifecycle",
       "./plugins/with-launch-screen-refresh",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Hisab uses Face ID to unlock the app when App lock is on."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -17,9 +17,13 @@ type Prefs = {
   theme: ThemeMode;
   /** Balance privacy: masks every amount shown in the app. */
   hideAmounts: 'on' | 'off';
+  /** App lock: ask for fingerprint, face or the phone's PIN when Hisab opens. */
+  appLock: 'on' | 'off';
 };
 
 type PrefsContextValue = Prefs & {
+  /** False until the stored preferences are read, so nothing acts on the defaults by mistake. */
+  loaded: boolean;
   setPref: <K extends keyof Prefs>(key: K, value: Prefs[K]) => void;
   t: (key: StringKey) => string;
   money: (paisa: number) => string;
@@ -39,15 +43,19 @@ function defaultPrefs(): Prefs {
     numerals: lang === 'ne' ? 'devanagari' : 'latin',
     theme: 'system',
     hideAmounts: 'off',
+    appLock: 'off',
   };
 }
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const db = useSQLiteContext();
   const [prefs, setPrefs] = useState<Prefs>(defaultPrefs);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    getSettings(db).then((stored) => setPrefs((p) => ({ ...p, ...(stored as Partial<Prefs>) })));
+    getSettings(db)
+      .then((stored) => setPrefs((p) => ({ ...p, ...(stored as Partial<Prefs>) })))
+      .finally(() => setLoaded(true));
   }, [db]);
 
   useEffect(() => {
@@ -67,6 +75,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     const symbol = prefs.numerals === 'devanagari' ? 'रु' : 'Rs';
     return {
       ...prefs,
+      loaded,
       setPref,
       t,
       money: (paisa) =>
@@ -76,7 +85,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       num: (text) => (prefs.numerals === 'devanagari' ? toDevanagariDigits(String(text)) : String(text)),
       categoryName: (c) => (c.key ? (t(`cat.${c.key}` as StringKey) ?? c.name) : c.name),
     };
-  }, [prefs, setPref]);
+  }, [prefs, loaded, setPref]);
 
   return <PrefsContext.Provider value={value}>{children}</PrefsContext.Provider>;
 }
