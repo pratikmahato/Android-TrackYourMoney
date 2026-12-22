@@ -183,6 +183,11 @@ const MIGRATIONS: ((db: SQLiteDatabase) => Promise<void>)[] = [
       CREATE INDEX recurring_next ON recurring (next_date);
     `);
   },
+  // v11: balance adjustments. "Set balance" records the difference as an income or expense marked
+  // is_adjustment, so it shows in Activity and moves the balance, but stays out of totals and budgets.
+  async (db) => {
+    await db.execAsync('ALTER TABLE transactions ADD COLUMN is_adjustment INTEGER NOT NULL DEFAULT 0');
+  },
 ];
 
 /** The schema version this build writes; backups record it so newer ones can be refused. */

@@ -67,10 +67,16 @@ function Details({
   const isTransfer = txn.type === 'transfer';
   const sign = txn.type === 'expense' ? '−' : txn.type === 'income' ? '+' : '';
   const amountColor = txn.type === 'expense' ? theme.expense : txn.type === 'income' ? theme.income : theme.text;
-  const title = isTransfer ? t('type.transfer') : category ? categoryName(category) : t(`type.${txn.type}`);
+  const title = txn.is_adjustment
+    ? t('txn.adjustment')
+    : isTransfer
+      ? t('type.transfer')
+      : category
+        ? categoryName(category)
+        : t(`type.${txn.type}`);
 
   const rows: [string, string][] = [
-    [t('txn.kind'), t(`type.${txn.type}`)],
+    [t('txn.kind'), txn.is_adjustment ? t('txn.adjustment') : t(`type.${txn.type}`)],
     [t('add.date'), date(txn.date)],
     ...(isTransfer
       ? ([
@@ -91,8 +97,14 @@ function Details({
       </View>
       <View style={styles.hero}>
         <IconTile
-          icon={isTransfer ? 'transfer' : (category?.icon ?? 'grid')}
-          color={isTransfer ? theme.info : categoryColor(category?.grp ?? 'other', theme)}
+          icon={txn.is_adjustment ? 'pencil' : isTransfer ? 'transfer' : (category?.icon ?? 'grid')}
+          color={
+            txn.is_adjustment
+              ? theme.textSecondary
+              : isTransfer
+                ? theme.info
+                : categoryColor(category?.grp ?? 'other', theme)
+          }
           size={52}
         />
         <ThemedText type="bodyMedium" themeColor="textSecondary" numberOfLines={1}>
@@ -113,7 +125,7 @@ function Details({
         ))}
       </View>
       <ThemedText type="label" themeColor="textSecondary" style={styles.center}>
-        {t('txn.editInActivity')}
+        {txn.is_adjustment ? t('txn.adjustmentHint') : t('txn.editInActivity')}
       </ThemedText>
       <Button
         label={t('txn.openActivity')}

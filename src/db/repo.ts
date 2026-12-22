@@ -50,6 +50,8 @@ export type Transaction = {
   to_account_id: number | null;
   date: string;
   note: string;
+  /** 1 for a balance adjustment from "Set balance": listed and counted in the balance, not in totals. */
+  is_adjustment?: number;
 };
 
 export type NewTransaction = Omit<Transaction, 'id'>;
@@ -113,7 +115,7 @@ export async function updateCardSettings(db: SQLiteDatabase, id: number, card: C
 /** Transactions from or to one account, newest first. */
 export async function listAccountTransactions(db: SQLiteDatabase, accountId: number, limit = 30): Promise<Transaction[]> {
   return db.getAllAsync<Transaction>(
-    `SELECT id, amount, type, category_id, account_id, to_account_id, date, note
+    `SELECT id, amount, type, category_id, account_id, to_account_id, date, note, is_adjustment
      FROM transactions WHERE account_id = ? OR to_account_id = ?
      ORDER BY date DESC, id DESC LIMIT ?`,
     accountId,
@@ -129,7 +131,7 @@ export async function accountSpending(
   range: { start: string; end: string }
 ): Promise<number> {
   const row = await db.getFirstAsync<{ total: number | null }>(
-    "SELECT SUM(amount) AS total FROM transactions WHERE account_id = ? AND type = 'expense' AND date BETWEEN ? AND ?",
+    "SELECT SUM(amount) AS total FROM transactions WHERE account_id = ? AND type = 'expense' AND is_adjustment = 0 AND date BETWEEN ? AND ?",
     accountId,
     range.start,
     range.end
@@ -138,13 +140,24 @@ export async function accountSpending(
 }
 
 /**
- * Corrects an account to the balance the bank or wallet shows now, by moving its opening balance.
- * Every recorded transaction stays as it is.
+ * Corrects an account to the balance the bank or wallet shows now (say, after an SMS that never came),
+ * by recording the difference as a balance adjustment dated today. Other transactions stay as they are.
  */
-export async function setAccountBalance(db: SQLiteDatabase, id: number, balance: number) {
+export async function setAccountBalance(db: SQLiteDatabase, id: number, balance: number, today: string) {
   const account = (await listAccounts(db)).find((a) => a.id === id);
   if (!account) return;
-  await db.runAsync('UPDATE accounts SET opening_balance = opening_balance + ? WHERE id = ?', balance - account.balance, id);
+  const difference = balance - account.balance;
+  if (difference === 0) return;
+  await addTransaction(db, {
+    amount: Math.abs(difference),
+    type: difference > 0 ? 'income' : 'expense',
+    category_id: null,
+    account_id: id,
+    to_account_id: null,
+    date: today,
+    note: '',
+    is_adjustment: 1,
+  });
 }
 
 export async function setAccountSavings(db: SQLiteDatabase, id: number, isSavings: boolean) {
@@ -193,22 +206,23 @@ export async function setCategoryRemoved(db: SQLiteDatabase, id: number, removed
 /** Returns the new transaction's id. */
 export async function addTransaction(db: SQLiteDatabase, txn: NewTransaction): Promise<number> {
   const result = await db.runAsync(
-    `INSERT INTO transactions (amount, type, category_id, account_id, to_account_id, date, note)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO transactions (amount, type, category_id, account_id, to_account_id, date, note, is_adjustment)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     txn.amount,
     txn.type,
     txn.type === 'transfer' ? null : txn.category_id,
     txn.account_id,
     txn.type === 'transfer' ? txn.to_account_id : null,
     txn.date,
-    txn.note
+    txn.note,
+    txn.is_adjustment ? 1 : 0
   );
   return result.lastInsertRowId;
 }
 
 export async function getTransaction(db: SQLiteDatabase, id: number): Promise<Transaction | null> {
   return db.getFirstAsync<Transaction>(
-    'SELECT id, amount, type, category_id, account_id, to_account_id, date, note FROM transactions WHERE id = ?',
+    'SELECT id, amount, type, category_id, account_id, to_account_id, date, note, is_adjustment FROM transactions WHERE id = ?',
     id
   );
 }
@@ -238,7 +252,7 @@ export async function listTransactions(
   limit = 500
 ): Promise<Transaction[]> {
   return db.getAllAsync<Transaction>(
-    `SELECT id, amount, type, category_id, account_id, to_account_id, date, note
+    `SELECT id, amount, type, category_id, account_id, to_account_id, date, note, is_adjustment
      FROM transactions WHERE date BETWEEN ? AND ?
      ORDER BY date DESC, id DESC LIMIT ?`,
     range.start,
@@ -255,7 +269,7 @@ export async function totalsForRange(
     `SELECT
        SUM(CASE WHEN type = 'income' THEN amount END) AS income,
        SUM(CASE WHEN type = 'expense' THEN amount END) AS expense
-     FROM transactions WHERE date BETWEEN ? AND ? AND ${NOT_SAVINGS}`,
+     FROM transactions WHERE date BETWEEN ? AND ? AND is_adjustment = 0 AND ${NOT_SAVINGS}`,
     range.start,
     range.end
   );

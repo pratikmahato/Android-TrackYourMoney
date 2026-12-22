@@ -279,7 +279,7 @@ export default function SettingsScreen() {
   async function saveBalance() {
     const amount = balanceAmount;
     if (balanceFor === null || amount === null) return;
-    await setAccountBalance(db, balanceFor, amount);
+    await setAccountBalance(db, balanceFor, amount, toISODate(new Date()));
     haptic.success();
     setBalanceFor(null);
     reload();

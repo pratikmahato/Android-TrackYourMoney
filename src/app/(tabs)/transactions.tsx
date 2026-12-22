@@ -142,7 +142,9 @@ export default function TransactionsScreen() {
     : [];
   // Savings activity is listed but left out of totals, unless that savings account is the filter.
   const filteringSavings = accountId !== null && Boolean(data?.accounts.get(accountId)?.is_savings);
-  const counts = (x: Transaction) => filteringSavings || !data?.accounts.get(x.account_id)?.is_savings;
+  // Balance adjustments only correct a balance, so they never count as money in or out.
+  const counts = (x: Transaction) =>
+    !x.is_adjustment && (filteringSavings || !data?.accounts.get(x.account_id)?.is_savings);
   const counted = shown.filter(counts);
   const income = counted.filter((x) => x.type === 'income').reduce((s, x) => s + x.amount, 0);
   const expense = counted.filter((x) => x.type === 'expense').reduce((s, x) => s + x.amount, 0);
@@ -243,7 +245,11 @@ export default function TransactionsScreen() {
                   txn={txn}
                   categories={data.categories}
                   accounts={data.accounts}
-                  onPress={() => router.push({ pathname: '/add', params: { edit: String(txn.id) } })}
+                  onPress={
+                    txn.is_adjustment
+                      ? undefined
+                      : () => router.push({ pathname: '/add', params: { edit: String(txn.id) } })
+                  }
                   onLongPress={() => confirmDelete(txn)}
                 />
               ))}

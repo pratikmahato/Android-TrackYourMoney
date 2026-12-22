@@ -30,11 +30,13 @@ export function TransactionRow({
   const toAccount = txn.to_account_id != null ? accounts.get(txn.to_account_id) : undefined;
 
   const isTransfer = txn.type === 'transfer';
-  const title = isTransfer
-    ? `${account?.name ?? '?'} → ${toAccount?.name ?? '?'}`
-    : category
-      ? categoryName(category)
-      : t(`type.${txn.type}`);
+  const title = txn.is_adjustment
+    ? t('txn.adjustment')
+    : isTransfer
+      ? `${account?.name ?? '?'} → ${toAccount?.name ?? '?'}`
+      : category
+        ? categoryName(category)
+        : t(`type.${txn.type}`);
   const subtitle = [txn.note, isTransfer ? null : account?.name, showDate ? shortDate(txn.date) : null]
     .filter(Boolean)
     .join(' · ');
@@ -54,8 +56,14 @@ export function TransactionRow({
       delayLongPress={350}
       style={({ pressed }) => [styles.row, pressed && (onPress || onLongPress) && { opacity: 0.6 }]}>
       <IconTile
-        icon={isTransfer ? 'transfer' : (category?.icon ?? 'grid')}
-        color={isTransfer ? theme.info : categoryColor(category?.grp ?? 'other', theme)}
+        icon={txn.is_adjustment ? 'pencil' : isTransfer ? 'transfer' : (category?.icon ?? 'grid')}
+        color={
+          txn.is_adjustment
+            ? theme.textSecondary
+            : isTransfer
+              ? theme.info
+              : categoryColor(category?.grp ?? 'other', theme)
+        }
       />
       <View style={styles.middle}>
         <ThemedText type="bodyMedium" numberOfLines={1}>
