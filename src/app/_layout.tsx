@@ -12,6 +12,7 @@ import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { AndroidSmsIntake } from '@/components/android-sms-intake';
+import { AppLock } from '@/components/app-lock';
 import { Colors } from '@/constants/theme';
 import { migrateDbIfNeeded } from '@/db/migrations';
 import { PrefsProvider } from '@/i18n/prefs';
@@ -81,6 +82,7 @@ export default function RootLayout() {
             <Stack.Screen name="add" options={{ fullScreenGestureEnabled: true }} />
           </Stack>
           <AndroidSmsIntake />
+          <AppLock />
         </ThemeProvider>
       </PrefsProvider>
     </SQLiteProvider>

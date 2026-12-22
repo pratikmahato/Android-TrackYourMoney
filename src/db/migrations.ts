@@ -194,7 +194,7 @@ const MIGRATIONS: ((db: SQLiteDatabase) => Promise<void>)[] = [
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 /** Display preferences survive "Erase all data"; everything else in settings is cleared. */
-const KEPT_SETTINGS = ['lang', 'calendar', 'numerals', 'theme', 'hideAmounts'];
+const KEPT_SETTINGS = ['lang', 'calendar', 'numerals', 'theme', 'hideAmounts', 'appLock'];
 
 /**
  * Deletes every record and puts back the starting Cash account and categories,
