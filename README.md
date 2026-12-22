@@ -160,6 +160,11 @@ and splash image in `assets/`.
 All data stays in a SQLite database on the device. The app makes no network requests and has no
 analytics.
 
+## Contributing
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and the
+pull-request process. Never post real bank SMS or financial data in issues or code.
+
 ## License
 
 [MIT](LICENSE)
