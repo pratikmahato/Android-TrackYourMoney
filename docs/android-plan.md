@@ -95,6 +95,10 @@ What testing on a phone found, and what changed:
   set the balance it shows now. When an SMS shows no balance, adding its bank asks for the balance
   instead of starting at 0 (which had made an account negative).
 
+- **android.5** — Set balance records the difference as a "Balance adjustment" entry (for a bank SMS
+  that never arrived). It shows in Activity and Recent and moves the balance, but isn't counted as money
+  in or out, in budgets, or in card spending. Hold it in Activity to delete it. Tested on a phone: works.
+
 Activity shows one month at a time: an SMS from last month is recorded under that month.
 
 ## Phase 5 — Testing and release (your part)
