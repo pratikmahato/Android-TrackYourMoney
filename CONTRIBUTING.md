@@ -51,8 +51,9 @@ behaviour through `app.json`, `app.config.ts` and the config plugins in `plugins
 
 ## Checks
 
-Run these before opening a pull request. GitHub runs the same ones, plus both APK builds and an Android
-emulator test (`scripts/android-smoke.sh`).
+Run these before opening a pull request. GitHub runs the same ones on every pull request. When a pull request
+changes the Android setup (`modules/`, `plugins/`, `app.json`, `app.config.ts`, packages), GitHub also builds
+both APKs and runs an Android emulator test (`scripts/android-smoke.sh`).
 
 ```bash
 npx expo lint

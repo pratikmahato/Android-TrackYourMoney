@@ -7,6 +7,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import {
   ActivityIndicator,
   Dimensions,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -71,6 +73,20 @@ export function IconTile({ icon, color, size = 40 }: { icon: string; color: stri
 }
 
 /**
+ * Keeps a screen's content above the Android keyboard. Android apps draw edge to edge, so the window no
+ * longer shrinks for the keyboard and a focused field near the bottom would stay hidden under it; this
+ * shrinks the screen by the keyboard's height instead, and the scroll view keeps the focused field in
+ * sight. iOS scroll views handle the keyboard themselves (automaticallyAdjustKeyboardInsets).
+ */
+export function KeyboardSafe({ children }: { children: ReactNode }) {
+  return (
+    <KeyboardAvoidingView style={styles.flex} behavior="padding" enabled={Platform.OS === 'android'}>
+      {children}
+    </KeyboardAvoidingView>
+  );
+}
+
+/**
  * Space at the bottom of the screen hidden behind the tab bar. Measured, because
  * whether tab content draws under the bar depends on the iOS version.
  */
@@ -123,6 +139,7 @@ export function Screen({
       }
       style={[styles.screen, { backgroundColor: theme.background }]}>
       <SafeAreaView edges={['top']} style={styles.safeArea}>
+        <KeyboardSafe>
         <ScrollView
           contentContainerStyle={[styles.scroll, { paddingBottom: bottomPadding }]}
           keyboardShouldPersistTaps="handled"
@@ -156,6 +173,7 @@ export function Screen({
           </View>
           {children}
         </ScrollView>
+        </KeyboardSafe>
         {overlay}
       </SafeAreaView>
     </View>

@@ -16,6 +16,7 @@ import {
   IconButton,
   IconTile,
   Input,
+  KeyboardSafe,
   Notice,
   SectionHeader,
   Segmented,
@@ -379,8 +380,9 @@ export default function AddTransactionSheet() {
   );
 
   return (
-    // The ScrollView must be the sheet's root: a flex: 1 wrapper gets no height inside a
-    // form sheet in Expo Go, collapsing the list. The title row pins as a sticky header.
+    // A pushed page, so the flex: 1 keyboard wrapper gets the full height. The title row pins as a
+    // sticky header.
+    <KeyboardSafe>
     <ScrollView
       style={{ backgroundColor: theme.background }}
       contentContainerStyle={{ paddingBottom: keyboardVisible ? Space.lg : Space.huge }}
@@ -539,6 +541,7 @@ export default function AddTransactionSheet() {
       {editing && <Button label={t('txn.delete')} icon="trash" variant="destructive" onPress={confirmDelete} />}
       </View>
     </ScrollView>
+    </KeyboardSafe>
   );
 }
 

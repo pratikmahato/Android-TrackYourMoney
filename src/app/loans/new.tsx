@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DateField } from '@/components/date-field';
 import { ThemedText } from '@/components/themed-text';
-import { Amount, Button, Chip, ChipRow, IconButton, Input, Notice, SectionHeader, Segmented } from '@/components/ui';
+import { Amount, Button, Chip, ChipRow, IconButton, Input, KeyboardSafe, Notice, SectionHeader, Segmented } from '@/components/ui';
 import { ScreenPadding, Space, Type } from '@/constants/theme';
 import {
   addLoan,
@@ -152,6 +152,7 @@ export default function NewLoanSheet() {
   }
 
   return (
+    <KeyboardSafe>
     <ScrollView
       style={{ backgroundColor: theme.background }}
       contentContainerStyle={{ paddingBottom: keyboardVisible ? Space.lg : Space.huge }}
@@ -282,6 +283,7 @@ export default function NewLoanSheet() {
         <Button label={t('loan.save')} icon="checkmark" loading={saving} onPress={() => runSave(save)} />
       </View>
     </ScrollView>
+    </KeyboardSafe>
   );
 }
 
