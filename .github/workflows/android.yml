@@ -1,0 +1,191 @@
+name: Android APKs
+
+# Builds both Android variants as installable APKs:
+#   hisab-standard.apk  share-to-Hisab and automation links; no SMS permission
+#   hisab-sms.apk       also reads incoming bank SMS by itself
+# Run it from the Actions tab ("Run workflow"), or push a tag like v1.2.0 (or publish a release) to also
+# attach the APKs to a GitHub release. Signing uses the ANDROID_KEYSTORE_* secrets when they're set (see README).
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  # A release made on github.com with a new tag; its APKs are attached once built.
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - 'modules/**'
+      - 'plugins/**'
+      - 'scripts/build-apk.sh'
+      - 'scripts/android-smoke.sh'
+      - 'app.json'
+      - 'app.config.ts'
+      - 'package*.json'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx expo lint
+      - run: npm test
+
+  apk:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [standard, sms]
+    env:
+      APP_VARIANT: ${{ matrix.variant }}
+      EXPO_NO_TELEMETRY: 1
+      CI: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: npm ci
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Load the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/hisab.jks"
+            echo "HISAB_KEYSTORE_PATH=$RUNNER_TEMP/hisab.jks" >> "$GITHUB_ENV"
+            echo "Signing with the release key."
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, so this APK is signed with the debug key. Phones that install it can't update to a release-signed build without uninstalling first."
+          fi
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          HISAB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          HISAB_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          HISAB_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
+
+      - name: Name the APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/hisab-${APP_VARIANT}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hisab-${{ matrix.variant }}
+          path: dist/hisab-${{ matrix.variant }}.apk
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Tags with a hyphen (v1.2.0-android.1) are test builds, published as pre-releases.
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" $prerelease \
+            --title "Hisab $GITHUB_REF_NAME" \
+            --notes "Android APKs. Install hisab-sms.apk to have Hisab read bank SMS by itself, or hisab-standard.apk for share-only SMS import."
+          gh release upload "$GITHUB_REF_NAME" "dist/hisab-${APP_VARIANT}.apk" --clobber
+
+  # Runs the sms build on an Android emulator: launch, bank SMS (app open and closed), OTP filtering and
+  # share-to-Hisab. Screenshots and the log are kept as the "smoke-test" artifact.
+  smoke:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APP_VARIANT: sms
+      EXPO_NO_TELEMETRY: 1
+      CI: 1
+    steps:
+      # The build and the emulator image don't both fit in the runner's free disk otherwise.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /usr/local/lib/node_modules /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: npm ci
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --no-install --clean
+
+      # The emulator is x86_64, which the release APKs leave out to stay small.
+      - name: Build an emulator APK
+        working-directory: android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+
+      - name: Keep the APK, drop the build output
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/hisab-smoke.apk"
+          rm -rf android/app/build android/app/.cxx android/build node_modules
+          df -h /
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/android-smoke.sh "$RUNNER_TEMP/hisab-smoke.apk" smoke-output
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test
+          path: smoke-output
+          if-no-files-found: warn
