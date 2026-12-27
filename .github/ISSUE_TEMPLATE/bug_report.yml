@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in Hisab doesn't work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Never paste real bank SMS, account numbers, balances or names.**
+        If an SMS was read wrongly, keep its wording but replace every number and name with made-up ones.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+      placeholder: |
+        1. Opened New transaction
+        2. Tapped Note
+        3. The keyboard covered the field
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown at the bottom of Settings, e.g. Hisab 1.2.1.
+      placeholder: "1.2.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Which build?
+      options:
+        - hisab-sms (reads bank SMS)
+        - hisab-standard (share SMS to Hisab)
+        - iPhone
+        - Built it myself
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and system version
+      placeholder: "Samsung Galaxy A54, Android 14"
+    validations:
+      required: true
+  - type: textarea
+    id: sms
+    attributes:
+      label: SMS text (only for SMS problems, with made-up numbers)
+      description: The sender name and the message, with every number, name and balance replaced.
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Optional. Cover or crop out real balances and account numbers first.

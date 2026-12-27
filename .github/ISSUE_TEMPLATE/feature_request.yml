@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest an idea or improvement for Hisab.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please open an issue like this before working on a bigger change, so we can agree on it first.
+        Hisab keeps all data on the phone, with no account, server or analytics; ideas need to fit that.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+      description: What you're trying to do, and what makes it hard today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How it could work. Sketches or screenshots of other apps are welcome.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - Android
+        - iPhone
+        - Both
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to build this myself
