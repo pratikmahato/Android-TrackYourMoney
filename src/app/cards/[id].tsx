@@ -19,7 +19,7 @@ import {
 } from '@/components/ui';
 import { Size, Space } from '@/constants/theme';
 import {
-  accountSpending,
+  cardStatuses,
   listAccounts,
   listAccountTransactions,
   listCategories,
@@ -29,7 +29,7 @@ import {
 import { useFocusData } from '@/hooks/use-focus-data';
 import { useTheme } from '@/hooks/use-theme';
 import { usePrefs } from '@/i18n/prefs';
-import { availableCredit, cardOwed, daysUntil, nextDueDate, positiveOrNull, statementCycle } from '@/lib/cards';
+import { availableCredit, positiveOrNull } from '@/lib/cards';
 import { toISODate } from '@/lib/dates';
 import { haptic } from '@/lib/haptics';
 import { formatAmount, parseAmountInput, sanitizeAmountInput, toLatinDigits } from '@/lib/money';
@@ -46,7 +46,6 @@ export default function CardScreen() {
   const theme = useTheme();
   const { t, money, num, date, shortDate } = usePrefs();
   const id = Number(useLocalSearchParams<{ id: string }>().id);
-  const today = toISODate(new Date());
 
   const load = useCallback(
     async (db: SQLiteDatabase) => {
@@ -56,12 +55,10 @@ export default function CardScreen() {
         listAccountTransactions(db, id, 30),
       ]);
       const card = accounts.find((a) => a.id === id) ?? null;
-      const cycle = card?.statement_day ? statementCycle(toISODate(new Date()), card.statement_day) : null;
-      const cycleSpent = cycle ? await accountSpending(db, id, cycle) : 0;
+      const status = card ? (await cardStatuses(db, [card], toISODate(new Date())))[0] : null;
       return {
         card,
-        cycle,
-        cycleSpent,
+        status,
         txns,
         accounts: new Map(accounts.map((a) => [a.id, a])),
         categories: new Map(categories.map((c) => [c.id, c])),
@@ -81,11 +78,22 @@ export default function CardScreen() {
   const { card } = data;
   if (!card) return null;
 
-  const owed = cardOwed(card.balance);
+  const status = data.status;
+  if (!status) return null;
+  const { owed, billDue, nextBill, lastStatement, cycle, dueDate, daysLeft } = status;
   const available = availableCredit(card.credit_limit, card.balance);
-  const due = card.due_day ? nextDueDate(today, card.due_day) : null;
-  const daysLeft = due ? daysUntil(today, due) : null;
-  const dueSoon = owed > 0 && daysLeft !== null && daysLeft <= 3;
+  const dueSoon = billDue > 0 && daysLeft !== null && daysLeft <= 3;
+  // What to say about the bill that is due: paid, no due day, overdue, due today, or due in some days.
+  const billLine =
+    billDue === 0
+      ? t(cycle ? 'card.billPaid' : 'card.paid')
+      : dueDate === null || daysLeft === null
+        ? t('card.noDue')
+        : daysLeft < 0
+          ? t('card.overdue').replace('{date}', date(dueDate))
+          : daysLeft === 0
+            ? t('card.dueToday')
+            : num(t('card.dueIn').replace('{date}', date(dueDate)).replace('{days}', String(daysLeft)));
 
   function startEditing() {
     if (!card) return;
@@ -153,35 +161,52 @@ export default function CardScreen() {
       </SummaryCard>
 
       <Card>
-        <ThemedText type="bodyMedium" style={dueSoon ? { color: theme.expense } : undefined}>
-          {owed === 0
-            ? t('card.paid')
-            : due === null
-              ? t('card.noDue')
-              : daysLeft === 0
-                ? t('card.dueToday')
-                : num(t('card.dueIn').replace('{date}', date(due)).replace('{days}', String(daysLeft)))}
-        </ThemedText>
-        {data.cycle && (
-          <View style={styles.row}>
-            <View style={styles.flex}>
-              <ThemedText type="label" themeColor="textSecondary">
-                {t('card.spentThisStatement')}
-              </ThemedText>
-              <ThemedText type="label" themeColor="textSecondary">
-                {t('card.statementRange')
-                  .replace('{start}', shortDate(data.cycle.start))
-                  .replace('{end}', shortDate(data.cycle.end))}
-              </ThemedText>
+        {cycle && lastStatement ? (
+          <>
+            <View style={styles.row}>
+              <View style={styles.flex}>
+                <ThemedText type="bodyMedium">{t('card.billDue')}</ThemedText>
+                <ThemedText type="label" themeColor="textSecondary">
+                  {t('card.billFrom').replace('{date}', shortDate(lastStatement))}
+                </ThemedText>
+                <ThemedText type="label" style={{ color: dueSoon ? theme.expense : theme.textSecondary }}>
+                  {billLine}
+                </ThemedText>
+              </View>
+              <Amount color={billDue > 0 ? theme.expense : undefined}>{money(billDue)}</Amount>
             </View>
-            <Amount color={theme.expense}>{money(data.cycleSpent)}</Amount>
-          </View>
+            <View style={styles.row}>
+              <View style={styles.flex}>
+                <ThemedText type="bodyMedium">{t('card.nextBill')}</ThemedText>
+                <ThemedText type="label" themeColor="textSecondary">
+                  {t('card.statementRange')
+                    .replace('{start}', shortDate(cycle.start))
+                    .replace('{end}', shortDate(cycle.end))}
+                </ThemedText>
+              </View>
+              <Amount>{money(nextBill)}</Amount>
+            </View>
+          </>
+        ) : (
+          <>
+            <ThemedText type="bodyMedium" style={dueSoon ? { color: theme.expense } : undefined}>
+              {billLine}
+            </ThemedText>
+            <ThemedText type="label" themeColor="textSecondary">
+              {t('card.statementHint')}
+            </ThemedText>
+          </>
         )}
         <Button
           label={t('card.payBill')}
           icon="send"
           disabled={owed === 0}
-          onPress={() => router.push({ pathname: '/add', params: { payCard: String(card.id) } })}
+          onPress={() =>
+            router.push({
+              pathname: '/add',
+              params: { payCard: String(card.id), payAmount: String(billDue > 0 ? billDue : owed) },
+            })
+          }
         />
         <ThemedText type="label" themeColor="textSecondary">
           {t('card.howTo')}

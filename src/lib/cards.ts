@@ -37,6 +37,72 @@ export function statementCycle(today: string, statementDay: number): { start: st
 }
 
 /**
+ * The last statement that has closed. A statement covers purchases up to and including its statement
+ * day, so on the statement day itself that day's statement is still open.
+ */
+export function lastStatementDate(today: string, statementDay: number): string {
+  return addDays(statementCycle(today, statementDay).start, -1);
+}
+
+/** When a closed statement must be paid: the first due day after the statement date. */
+export function billDueDate(statementDate: string, dueDay: number): string {
+  return nextDueDate(addDays(statementDate, 1), dueDay);
+}
+
+export type CardStatus = {
+  /** Everything owed on the card now. */
+  owed: number;
+  /** The part of it on the last closed statement, still unpaid: what must be paid by `dueDate`. */
+  billDue: number;
+  /** Spent since the last statement: it goes on the next bill, not this one. */
+  nextBill: number;
+  /** The closed statement that `billDue` belongs to; null without a statement day. */
+  lastStatement: string | null;
+  /** The open billing cycle that `nextBill` belongs to; null without a statement day. */
+  cycle: { start: string; end: string } | null;
+  dueDate: string | null;
+  /** Days until `dueDate`; negative once the bill is overdue. */
+  daysLeft: number | null;
+};
+
+/**
+ * Splits what a card owes into this bill and the next one. Purchases after the statement date go on the
+ * next bill, and payments settle the older bill first, so the bill due is what is owed minus what was
+ * spent since the statement. Without a statement day, everything owed counts as due on the next due day.
+ */
+export function cardStatus(
+  card: { balance: number; statement_day: number | null; due_day: number | null },
+  today: string,
+  spentSinceStatement: number
+): CardStatus {
+  const owed = cardOwed(card.balance);
+  if (card.statement_day === null) {
+    const dueDate = card.due_day === null ? null : nextDueDate(today, card.due_day);
+    return {
+      owed,
+      billDue: owed,
+      nextBill: 0,
+      lastStatement: null,
+      cycle: null,
+      dueDate,
+      daysLeft: dueDate === null ? null : daysUntil(today, dueDate),
+    };
+  }
+  const lastStatement = lastStatementDate(today, card.statement_day);
+  const nextBill = Math.min(owed, Math.max(0, spentSinceStatement));
+  const dueDate = card.due_day === null ? null : billDueDate(lastStatement, card.due_day);
+  return {
+    owed,
+    billDue: owed - nextBill,
+    nextBill,
+    lastStatement,
+    cycle: statementCycle(today, card.statement_day),
+    dueDate,
+    daysLeft: dueDate === null ? null : daysUntil(today, dueDate),
+  };
+}
+
+/**
  * Day of the month for the due-date reminder: three days early, and never past
  * the 28th so it fires in every month.
  */

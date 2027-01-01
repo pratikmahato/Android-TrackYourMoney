@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { LEGACY_COLOR } from '@/db/migrations';
 import type { CategoryGroup, TxnType } from '@/lib/categories';
 import type { BsMonth } from '@/lib/dates';
+import { cardStatus, lastStatementDate } from '@/lib/cards';
 import { looksLikeTransaction } from '@/lib/sms';
 
 export type Account = {
@@ -128,6 +129,29 @@ export async function listAccountTransactions(db: SQLiteDatabase, accountId: num
     accountId,
     accountId,
     limit
+  );
+}
+
+/** Money that left an account after a date (expenses and transfers out): a card's purchases since its statement. */
+export async function accountOutflowAfter(db: SQLiteDatabase, accountId: number, afterDate: string): Promise<number> {
+  const row = await db.getFirstAsync<{ total: number | null }>(
+    "SELECT SUM(amount) AS total FROM transactions WHERE account_id = ? AND type IN ('expense', 'transfer') AND date > ?",
+    accountId,
+    afterDate
+  );
+  return row?.total ?? 0;
+}
+
+/** What each card owes now, split into the bill due and the next bill. */
+export async function cardStatuses(db: SQLiteDatabase, accounts: Account[], today: string) {
+  const cards = accounts.filter((a) => a.kind === 'card');
+  return Promise.all(
+    cards.map(async (card) => {
+      const spent = card.statement_day
+        ? await accountOutflowAfter(db, card.id, lastStatementDate(today, card.statement_day))
+        : 0;
+      return { card, ...cardStatus(card, today, spent) };
+    })
   );
 }
 
