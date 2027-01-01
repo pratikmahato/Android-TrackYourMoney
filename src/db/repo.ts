@@ -102,6 +102,13 @@ export async function addAccount(
   return result.lastInsertRowId;
 }
 
+/** Renames an account or card. Past transactions keep pointing at it, so they show the new name. */
+export async function renameAccount(db: SQLiteDatabase, id: number, name: string) {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  await db.runAsync('UPDATE accounts SET name = ? WHERE id = ?', trimmed, id);
+}
+
 export async function updateCardSettings(db: SQLiteDatabase, id: number, card: CardSettings) {
   await db.runAsync(
     'UPDATE accounts SET credit_limit = ?, statement_day = ?, due_day = ? WHERE id = ?',

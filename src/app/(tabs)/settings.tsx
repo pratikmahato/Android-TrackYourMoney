@@ -37,6 +37,7 @@ import {
   getSettings,
   listAccounts,
   listRecurring,
+  renameAccount,
   setAccountBalance,
   setAccountSavings,
   setCategoryRemoved,
@@ -85,6 +86,7 @@ export default function SettingsScreen() {
   // Correcting an account's balance: which account, and the balance typed so far.
   const [balanceFor, setBalanceFor] = useState<number | null>(null);
   const [balanceText, setBalanceText] = useState('');
+  const [accountNameText, setAccountNameText] = useState('');
   const [accountError, setAccountError] = useState<string | null>(null);
   const [runCreate, creating] = useSingleFlight();
   const [name, setName] = useState('');
@@ -271,16 +273,23 @@ export default function SettingsScreen() {
       return;
     }
     setBalanceFor(account.id);
+    setAccountNameText(account.name);
     setBalanceText(account.balance > 0 ? String(account.balance / 100) : '');
   }
 
   // A balance can be 0, which parseAmountInput (for transaction amounts) rejects.
   const balanceAmount = /^0+(\.0*)?$/.test(toLatinDigits(balanceText).trim()) ? 0 : parseAmountInput(balanceText);
 
+  // The form renames the account and corrects its balance; either can change on its own.
+  const editedAccount = balanceFor === null ? undefined : accounts?.find((a) => a.id === balanceFor);
+  const nameChanged = !!editedAccount && accountNameText.trim() !== editedAccount.name;
+  const canSaveAccount = !!accountNameText.trim() && (balanceAmount !== null || nameChanged);
+
   async function saveBalance() {
     const amount = balanceAmount;
-    if (balanceFor === null || amount === null) return;
-    await setAccountBalance(db, balanceFor, amount, toISODate(new Date()));
+    if (balanceFor === null || !canSaveAccount) return;
+    if (nameChanged) await renameAccount(db, balanceFor, accountNameText);
+    if (amount !== null) await setAccountBalance(db, balanceFor, amount, toISODate(new Date()));
     haptic.success();
     setBalanceFor(null);
     reload();
@@ -430,6 +439,12 @@ export default function SettingsScreen() {
           </Pressable>
           {balanceFor === a.id && (
             <View style={styles.balanceForm}>
+              <Input
+                value={accountNameText}
+                onChangeText={setAccountNameText}
+                placeholder={t('account.name')}
+                accessibilityLabel={t('account.name')}
+              />
               <ThemedText type="label" themeColor="textSecondary">
                 {t('settings.setBalanceLabel').replace('{name}', a.name)}
               </ThemedText>
@@ -439,15 +454,14 @@ export default function SettingsScreen() {
                 placeholder={t('settings.balanceNow')}
                 accessibilityLabel={t('settings.balanceNow')}
                 keyboardType="decimal-pad"
-                autoFocus
               />
               <View style={styles.formActions}>
                 <TextButton label={t('settings.cancel')} color={theme.textSecondary} onPress={() => setBalanceFor(null)} />
                 <View style={styles.flex}>
                   <Button
-                    label={t('settings.setBalance')}
+                    label={t('settings.saveAccount')}
                     icon="checkmark"
-                    disabled={balanceAmount === null}
+                    disabled={!canSaveAccount}
                     onPress={saveBalance}
                   />
                 </View>

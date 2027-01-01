@@ -23,6 +23,7 @@ import {
   listAccounts,
   listAccountTransactions,
   listCategories,
+  renameAccount,
   updateCardSettings,
 } from '@/db/repo';
 import { useFocusData } from '@/hooks/use-focus-data';
@@ -70,6 +71,7 @@ export default function CardScreen() {
   );
   const [data, reload] = useFocusData(load);
   const [editing, setEditing] = useState(false);
+  const [nameText, setNameText] = useState('');
   const [limitText, setLimitText] = useState('');
   const [dueText, setDueText] = useState('');
   const [statementText, setStatementText] = useState('');
@@ -88,6 +90,7 @@ export default function CardScreen() {
   function startEditing() {
     if (!card) return;
     haptic.select();
+    setNameText(card.name);
     setLimitText(card.credit_limit ? formatAmount(card.credit_limit, { symbol: false }) : '');
     setDueText(card.due_day ? String(card.due_day) : '');
     setStatementText(card.statement_day ? String(card.statement_day) : '');
@@ -96,6 +99,12 @@ export default function CardScreen() {
   }
 
   async function saveSettings() {
+    if (!card) return;
+    if (!nameText.trim()) {
+      haptic.warn();
+      setMessage({ tone: 'danger', text: t('account.nameEmpty') });
+      return;
+    }
     const dueDay = parseDay(dueText);
     const statementDay = parseDay(statementText);
     if (dueDay === 'invalid' || statementDay === 'invalid') {
@@ -103,6 +112,7 @@ export default function CardScreen() {
       setMessage({ tone: 'danger', text: t('card.badDay') });
       return;
     }
+    if (nameText.trim() !== card.name) await renameAccount(db, id, nameText);
     await updateCardSettings(db, id, {
       creditLimit: positiveOrNull(parseAmountInput(limitText)),
       dueDay,
@@ -187,6 +197,12 @@ export default function CardScreen() {
       <Card>
         {editing ? (
           <View style={styles.form}>
+            <Input
+              value={nameText}
+              onChangeText={setNameText}
+              placeholder={t('account.name')}
+              accessibilityLabel={t('account.name')}
+            />
             <Input
               value={limitText}
               onChangeText={(v) => setLimitText(sanitizeAmountInput(v))}
