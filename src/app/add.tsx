@@ -130,11 +130,12 @@ function formFromSms(sms: InboxSms, accounts: Account[], categories: Category[])
 }
 
 /** "Pay card bill": a transfer of the amount owed from a bank (or other non-card account) to the card. */
-function cardPaymentForm(cardId: number, accounts: Account[], categories: Category[]): Form {
+/** A card bill payment from a bank. `amount` is the bill due; it defaults to all that the card owes. */
+function cardPaymentForm(cardId: number, accounts: Account[], categories: Category[], amount?: number): Form {
   const card = accounts.find((a) => a.id === cardId);
   const payers = accounts.filter((a) => a.id !== cardId && a.kind !== 'card');
   const from = payers.find((a) => a.kind === 'bank' && !a.is_savings) ?? payers.find((a) => !a.is_savings) ?? payers[0];
-  const owed = card ? cardOwed(card.balance) : 0;
+  const owed = amount ?? (card ? cardOwed(card.balance) : 0);
   return {
     ...initialForm(undefined, accounts, categories),
     type: 'transfer',
@@ -183,12 +184,13 @@ export default function AddTransactionSheet() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { t, money, categoryName, lang, calendar } = usePrefs();
-  const params = useLocalSearchParams<{ text?: string; sms?: string; payCard?: string; type?: string; edit?: string }>();
+  const params = useLocalSearchParams<{ text?: string; sms?: string; payCard?: string; payAmount?: string; type?: string; edit?: string }>();
   const { text } = params;
   const smsId = params.sms ? Number(params.sms) : null;
   // Tapping a transaction opens this form on it.
   const editId = params.edit ? Number(params.edit) : null;
   const payCardId = params.payCard ? Number(params.payCard) : null;
+  const payAmount = params.payAmount ? Number(params.payAmount) : undefined;
   // Home's quick actions open the form on a given type.
   const startType = TXN_TYPES.find((v) => v === params.type) ?? null;
   const [lists, setLists] = useState<{
@@ -215,13 +217,13 @@ export default function AddTransactionSheet() {
           : loaded.sms
             ? formFromSms(loaded.sms, loaded.accounts, loaded.categories)
             : payCardId !== null
-              ? cardPaymentForm(payCardId, loaded.accounts, loaded.categories)
+              ? cardPaymentForm(payCardId, loaded.accounts, loaded.categories, payAmount)
               : startType
                 ? typedForm(startType, loaded.accounts, loaded.categories)
                 : initialForm(text, loaded.accounts, loaded.categories)
       );
     });
-  }, [db, text, smsId, payCardId, startType, editId]);
+  }, [db, text, smsId, payCardId, payAmount, startType, editId]);
 
   if (!lists || !form) return null;
   const { accounts, categories, pinned, sms, editing } = lists;

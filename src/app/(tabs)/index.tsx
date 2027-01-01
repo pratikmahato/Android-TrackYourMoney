@@ -27,6 +27,7 @@ import { Radius, Size, Space, Type } from '@/constants/theme';
 import { LAST_BACKUP_SETTING } from '@/db/backup';
 import {
   budgetLines,
+  cardStatuses,
   countPendingSms,
   getSettings,
   listDueRecurring,
@@ -46,7 +47,6 @@ import { moveQueuedSms } from '@/lib/android-sms';
 import { useResetOnBlur } from '@/hooks/use-reset-on-blur';
 import { useTheme } from '@/hooks/use-theme';
 import { usePrefs } from '@/i18n/prefs';
-import { cardOwed, daysUntil, nextDueDate } from '@/lib/cards';
 import { addDays, bsMonthOf, bsMonthRange, daysLeftInBsMonth, toISODate } from '@/lib/dates';
 import { haptic } from '@/lib/haptics';
 import { ACCOUNT_KIND_COLOR, ACCOUNT_KIND_ICON, type IconId } from '@/lib/icons';
@@ -94,10 +94,12 @@ async function loadHome(db: SQLiteDatabase) {
   const loanSummary = summarizeLoans(loans, today);
   const hasLoans = loans.some((l) => !l.settled);
   const backupAge = daysSinceBackup(settings[LAST_BACKUP_SETTING], today);
+  const cards = await cardStatuses(db, accounts, today);
   return {
     today,
     month,
     accounts,
+    cards,
     categories,
     totals,
     budget,
@@ -173,13 +175,9 @@ export default function HomeScreen() {
   // debt is shown on its own card rather than subtracted from it.
   const spendable = data.accounts.filter((a) => !a.is_savings && a.kind !== 'card');
   const balance = spendable.reduce((sum, a) => sum + a.balance, 0);
-  const cardRows = data.accounts
-    .filter((a) => a.kind === 'card')
-    .map((card) => {
-      const due = card.due_day ? nextDueDate(data.today, card.due_day) : null;
-      return { card, owed: cardOwed(card.balance), due, daysLeft: due ? daysUntil(data.today, due) : null };
-    });
-  const dueSoon = cardRows.filter((c) => c.owed > 0 && c.daysLeft !== null && c.daysLeft <= CARD_ALERT_DAYS);
+  // Each card's bill due is split from what was spent since its statement (the next bill).
+  const cardRows = data.cards;
+  const dueSoon = cardRows.filter((c) => c.billDue > 0 && c.daysLeft !== null && c.daysLeft <= CARD_ALERT_DAYS);
   const categoryMap = new Map(data.categories.map((c) => [c.id, c]));
   const accountMap = new Map(data.accounts.map((a) => [a.id, a]));
   const hidden = hideAmounts === 'on';
@@ -350,19 +348,15 @@ export default function HomeScreen() {
           onPress={() => router.push('/inbox')}
         />
       )}
-      {dueSoon.map(({ card, owed, due, daysLeft }) => (
+      {dueSoon.map(({ card, billDue, dueDate, daysLeft }) => (
         <Alert
           key={card.id}
           icon="card"
           color={theme.expense}
-          text={
-            daysLeft === 0
-              ? t('home.cardDueToday').replace('{card}', card.name).replace('{amount}', money(owed))
-              : t('home.cardDue')
-                  .replace('{card}', card.name)
-                  .replace('{amount}', money(owed))
-                  .replace('{date}', shortDate(due!))
-          }
+          text={(daysLeft! < 0 ? t('home.cardOverdue') : daysLeft === 0 ? t('home.cardDueToday') : t('home.cardDue'))
+            .replace('{card}', card.name)
+            .replace('{amount}', money(billDue))
+            .replace('{date}', shortDate(dueDate!))}
           onPress={() => router.push({ pathname: '/cards/[id]', params: { id: String(card.id) } })}
         />
       ))}
@@ -480,13 +474,21 @@ export default function HomeScreen() {
 
       <SectionHeader title={t('home.debts')} />
       <Card style={styles.list}>
-        {cardRows.map(({ card, owed, due }) => (
+        {cardRows.map(({ card, owed, billDue, nextBill, dueDate }) => (
           <LinkRow
             key={card.id}
             icon={ACCOUNT_KIND_ICON.card}
             color={theme[ACCOUNT_KIND_COLOR.card]}
             title={card.name}
-            subtitle={owed === 0 ? t('card.paid') : due ? t('card.dueShort').replace('{date}', shortDate(due)) : t('card.noDue')}
+            subtitle={
+              owed === 0
+                ? t('card.paid')
+                : billDue > 0
+                  ? dueDate
+                    ? t('card.dueAmountShort').replace('{amount}', money(billDue)).replace('{date}', shortDate(dueDate))
+                    : t('card.noDue')
+                  : t('card.nextShort').replace('{amount}', money(nextBill))
+            }
             amount={money(owed)}
             amountColor={owed > 0 ? theme.expense : undefined}
             onPress={() => router.push({ pathname: '/cards/[id]', params: { id: String(card.id) } })}
